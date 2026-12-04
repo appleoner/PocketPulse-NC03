@@ -84,8 +84,8 @@ public struct PopoverDashboardView: View {
 
     // MARK: - Zone 1: Header Bar
     private var headerZone: some View {
-        HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .center, spacing: 5) {
                 HStack(spacing: 6) {
                     Circle()
                         .fill(vm.snapshot.isConnectedToNC03 ? (vm.snapshot.isLoggedIn ? Color.green : Color.orange) : Color.secondary)
@@ -93,41 +93,21 @@ public struct PopoverDashboardView: View {
                     Text(vm.snapshot.productName)
                         .font(.system(size: 13.5, weight: .bold, design: .rounded))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
 
+                Spacer(minLength: 4)
+
                 HStack(spacing: 5) {
-                    badgePill(vm.snapshot.simSlotBadge, tint: .cyan)
-                    let netWithBand = vm.snapshot.band.map { "\(vm.snapshot.networkTypeBadge) · \($0)" } ?? vm.snapshot.networkTypeBadge
-                    badgePill(netWithBand, tint: .blue)
-                    badgePill(vm.linkMedium.rawValue, tint: .indigo)
-                    if vm.isDemoBoostMode {
-                        badgePill("DEMO", tint: .purple)
-                    }
-                }
-            }
-
-            Spacer(minLength: 4)
-
-            VStack(alignment: .trailing, spacing: 4) {
-                HStack(spacing: 5) {
-                    if let temp = vm.snapshot.temperatureC {
-                        let hot = temp >= 45.0
-                        Text(String(format: "🌡️ %.0f°C", temp))
-                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2.5)
-                            .background((hot ? Color.orange : Color.primary).opacity(0.10), in: Capsule())
-                            .foregroundStyle(hot ? Color.orange : Color.primary)
-                    }
-
                     if vm.snapshot.isConnectedToNC03 {
                         Text(vm.snapshot.cellularModeTag)
                             .font(.system(size: 9.2, weight: .bold, design: .monospaced))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 6.5)
                             .padding(.vertical, 3)
                             .foregroundStyle(GlissePalette.fill)
                             .glisseInteractiveSurface(in: Capsule(), tint: GlissePalette.fill)
-                            .lineLimit(1)
 
                         if let band = vm.snapshot.band {
                             Button {
@@ -136,11 +116,12 @@ public struct PopoverDashboardView: View {
                             } label: {
                                 Text(band)
                                     .font(.system(size: 9.2, weight: .semibold, design: .monospaced))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                                     .padding(.horizontal, 6.5)
                                     .padding(.vertical, 3)
                                     .foregroundStyle(GlissePalette.cyan)
                                     .glisseInteractiveSurface(in: Capsule(), tint: GlissePalette.cyan)
-                                    .lineLimit(1)
                             }
                             .buttonStyle(GlissePressButtonStyle())
                             .help("当前频段 \(band)，点击调整 5G/4G 锁频")
@@ -148,29 +129,43 @@ public struct PopoverDashboardView: View {
                     } else {
                         Text("未连 NC03")
                             .font(.system(size: 9.2, weight: .semibold, design: .monospaced))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 6.5)
                             .padding(.vertical, 3)
                             .foregroundStyle(.orange)
                             .glisseInteractiveSurface(in: Capsule(), tint: .orange)
-                            .lineLimit(1)
                     }
 
                     HStack(spacing: 3) {
-                        Image(systemName: vm.snapshot.isCharging ? "battery.100.bolt" : "battery.75")
+                        let batIcon = vm.snapshot.isCharging
+                            ? "battery.100.bolt"
+                            : (vm.snapshot.isOTGCharging ? "bolt.horizontal.fill" : "battery.75")
+                        let batTint: Color = vm.snapshot.isCharging
+                            ? GlissePalette.onGreen
+                            : (vm.snapshot.isOTGCharging ? .orange : GlissePalette.cyan)
+                        Image(systemName: batIcon)
                             .font(.system(size: 10.5))
-                            .foregroundStyle(vm.snapshot.isCharging ? GlissePalette.onGreen : GlissePalette.cyan)
+                            .foregroundStyle(batTint)
                         Text(vm.snapshot.batteryPercent.map { "\($0)%" } ?? "--%")
                             .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                         if vm.snapshot.batterySafeChargeEnabled {
                             Image(systemName: "checkmark.shield.fill")
                                 .font(.system(size: 9.5))
                                 .foregroundStyle(GlissePalette.onGreen)
                         }
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .glisseInteractiveSurface(in: Capsule())
-                    .help(vm.snapshot.batterySafeChargeEnabled ? "电池寿命保护模式已开启（防止长期插电鼓包）" : "电池电量")
+                    .help(
+                        vm.snapshot.isOTGCharging
+                        ? "正在反向供电 (OTG Charging)"
+                        : (vm.snapshot.batterySafeChargeEnabled ? "电池寿命保护模式已开启（防止长期插电鼓包）" : "电池电量")
+                    )
 
                     Button {
                         if let url = URL(string: "http://192.168.0.1/html/settings.html#status") {
@@ -183,6 +178,19 @@ public struct PopoverDashboardView: View {
                     .buttonStyle(.plain)
                     .help("在浏览器打开 192.168.0.1 管理后台")
                 }
+            }
+
+            HStack(alignment: .center, spacing: 5) {
+                HStack(spacing: 5) {
+                    badgePill(vm.snapshot.simSlotBadge, tint: .cyan)
+                    badgePill(vm.snapshot.networkTypeBadge, tint: .blue)
+                    badgePill(vm.linkMedium.rawValue, tint: .indigo)
+                    if vm.isDemoBoostMode {
+                        badgePill("DEMO", tint: .purple)
+                    }
+                }
+
+                Spacer(minLength: 4)
 
                 if vm.snapshot.isConnectedToNC03 {
                     let opText = vm.snapshot.operatorName == "-" ? vm.snapshot.networkTypeBadge : vm.snapshot.operatorName
@@ -190,11 +198,13 @@ public struct PopoverDashboardView: View {
                         .font(.system(size: 9.5, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 } else {
                     Text("当前网络 \(vm.localIP) · 请切回 NC03")
                         .font(.system(size: 9.5, design: .monospaced))
                         .foregroundStyle(.orange.opacity(0.9))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             }
         }
@@ -206,11 +216,15 @@ public struct PopoverDashboardView: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
-                        Text("↓ 实时下行")
+                        Text(vm.snapshot.isConnectedToNC03 ? "↓ 整机下行" : "↓ 实时下行")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                         Text("Peak \(ByteFormatter.mbpsString(vm.peakDownloadBps))")
                             .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
                             .background(Color.cyan.opacity(0.16), in: Capsule())
@@ -219,18 +233,22 @@ public struct PopoverDashboardView: View {
                     Text(ByteFormatter.speedString(vm.currentDownloadBps))
                         .font(.system(size: 22, weight: .bold, design: .rounded))
                         .monospacedDigit()
+                        .lineLimit(1)
                         .contentTransition(.numericText())
                 }
 
                 Spacer()
 
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text("↑ 实时上行")
+                    Text(vm.snapshot.isConnectedToNC03 ? "↑ 整机上行" : "↑ 实时上行")
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     Text(ByteFormatter.speedString(vm.currentUploadBps))
                         .font(.system(size: 18, weight: .semibold, design: .rounded))
                         .monospacedDigit()
+                        .lineLimit(1)
                         .foregroundStyle(.primary.opacity(0.88))
                         .contentTransition(.numericText())
                 }
@@ -293,24 +311,28 @@ public struct PopoverDashboardView: View {
     private var unlimitedArenaZone: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Label("流量统计 · 狂飙战绩", systemImage: "infinity.circle.fill")
+                Label("流量统计", systemImage: "infinity.circle.fill")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.cyan)
+                    .lineLimit(1)
                 Spacer()
                 if let hovered = hoveredDay {
                     if hovered.isFuture {
                         Text("\(hovered.dateKey.suffix(5)): 未到日期")
                             .font(.system(size: 9.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     } else {
                         Text("\(hovered.dateKey.suffix(5)): \(ByteFormatter.volumeString(hovered.effectiveTotalBytes))")
                             .font(.system(size: 9.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(.cyan)
+                            .lineLimit(1)
                     }
                 } else {
                     Text("当月日度热力晶格")
                         .font(.system(size: 9.5))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
 
@@ -373,10 +395,12 @@ public struct PopoverDashboardView: View {
                         Text("生涯总吞吐 \(ByteFormatter.volumeString(total))")
                             .font(.system(size: 9.2, weight: .semibold, design: .monospaced))
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                         Spacer()
                         Text("↓ \(rxPct)% / ↑ \(txPct)%")
                             .font(.system(size: 9, weight: .medium, design: .monospaced))
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                     GeometryReader { geo in
                         let w = max(1, geo.size.width)
@@ -425,6 +449,7 @@ public struct PopoverDashboardView: View {
                 HStack {
                     Label("双跳延迟 & IP", systemImage: "point.3.connected.trianglepath.dotted")
                         .font(.system(size: 10.5, weight: .semibold))
+                        .lineLimit(1)
                     Spacer()
                     Button {
                         maskIPs.toggle()
@@ -468,10 +493,13 @@ public struct PopoverDashboardView: View {
                 HStack {
                     Label("射频终端", systemImage: "antenna.radiowaves.left.and.right")
                         .font(.system(size: 10.5, weight: .semibold))
+                        .lineLimit(1)
                     Spacer()
                     if vm.snapshot.shouldShowSTPA {
                         Text("\(vm.snapshot.comModeBadge)")
                             .font(.system(size: 9, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
                             .background(Color.mint.opacity(0.16), in: Capsule())
@@ -480,6 +508,8 @@ public struct PopoverDashboardView: View {
                         let sinrColor: Color = sinr >= 13 ? .green : (sinr >= 5 ? .cyan : (sinr >= 0 ? .orange : .red))
                         Text(String(format: "SINR %.1f dB", sinr))
                             .font(.system(size: 8.8, weight: .semibold, design: .monospaced))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
                             .background(sinrColor.opacity(0.16), in: Capsule())
@@ -487,6 +517,8 @@ public struct PopoverDashboardView: View {
                     } else {
                         Text(vm.snapshot.networkTypeBadge)
                             .font(.system(size: 9, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
                             .background(Color.blue.opacity(0.16), in: Capsule())
@@ -498,6 +530,7 @@ public struct PopoverDashboardView: View {
                     Text("信号强度")
                         .font(.system(size: 9.5))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                     Spacer()
                     // FIXED: alignment: .bottom ensures ascending left-to-right stairs (▂▄▆█), identical to status bar
                     let activeCount = vm.snapshot.isConnectedToNC03 ? max(0, min(4, vm.snapshot.signalLevel)) : 0
@@ -536,8 +569,10 @@ public struct PopoverDashboardView: View {
                             Text("在线终端设备")
                                 .font(.system(size: 9.5))
                                 .foregroundStyle(.secondary)
+                                .lineLimit(1)
                             Text("\(vm.effectiveClientCount) / 64 台接入")
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .lineLimit(1)
                         }
                         Spacer()
                         Image(systemName: "chevron.right.circle.fill")
@@ -569,23 +604,34 @@ public struct PopoverDashboardView: View {
                 .font(.system(size: 9.2, weight: .medium, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
             Spacer()
-            Button {
-                controlCenterTab = .system
-                showControlCenter = true
-            } label: {
-                HStack(spacing: 2) {
-                    Text("控制台")
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 8.5, weight: .bold))
-                }
-                .font(.system(size: 9.2, weight: .semibold))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3.5)
-                .foregroundStyle(GlissePalette.cyan)
-                .glisseInteractiveSurface(in: Capsule(), tint: GlissePalette.cyan)
+            if vm.snapshot.carrierAggregationActive {
+                Text("CA")
+                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(GlissePalette.cyan.opacity(0.18), in: Capsule())
+                    .foregroundStyle(GlissePalette.cyan)
             }
-            .buttonStyle(GlissePressButtonStyle())
+            if vm.snapshot.temperatureC != nil || vm.snapshot.batteryVoltageText != nil {
+                let hot = (vm.snapshot.temperatureC ?? 0) >= 45.0
+                let parts = [
+                    vm.snapshot.temperatureC.map { String(format: "%.0f°C", $0) },
+                    vm.snapshot.batteryVoltageText
+                ].compactMap { $0 }
+                HStack(spacing: 3) {
+                    Image(systemName: "thermometer.medium")
+                        .font(.system(size: 9.5, weight: .semibold))
+                    Text(parts.joined(separator: " · "))
+                        .font(.system(size: 9.2, weight: .medium, design: .monospaced))
+                        .lineLimit(1)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(hot ? .orange : .secondary)
+            }
         }
         .glisseCard(cornerRadius: 12, padding: 8)
     }
@@ -593,7 +639,7 @@ public struct PopoverDashboardView: View {
     // MARK: - Zone 5: Quick Action Dock
     private var quickActionDockZone: some View {
         VStack(spacing: 6) {
-            if let banner = vm.toastMessage {
+            if let banner = vm.toastMessage, !showControlCenter && !showSettings && !showInspector && !showClientsSheet {
                 Text(banner)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(GlissePalette.cyan)
@@ -609,14 +655,6 @@ public struct PopoverDashboardView: View {
                 if vm.snapshot.shouldShowSTPA {
                     dockButton(icon: "arrow.triangle.2.circlepath", title: "切 ST/PA") {
                         Task { await vm.switchSTPAMode() }
-                    }
-                } else {
-                    dockButton(
-                        icon: vm.snapshot.batterySafeChargeEnabled ? "checkmark.shield.fill" : "shield",
-                        title: vm.snapshot.batterySafeChargeEnabled ? "养护已开" : "电池养护",
-                        tint: vm.snapshot.batterySafeChargeEnabled ? GlissePalette.onGreen : .primary
-                    ) {
-                        Task { await vm.toggleBatterySafeCharge() }
                     }
                 }
 
@@ -640,6 +678,8 @@ public struct PopoverDashboardView: View {
     private func badgePill(_ text: String, tint: Color) -> some View {
         Text(text)
             .font(.system(size: 9, weight: .semibold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(tint.opacity(0.16), in: Capsule())
@@ -651,6 +691,7 @@ public struct PopoverDashboardView: View {
             Text(title)
                 .font(.system(size: 9.2))
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
             Text(value)
                 .font(.system(size: 12.5, weight: .bold, design: .rounded))
                 .monospacedDigit()
@@ -659,6 +700,7 @@ public struct PopoverDashboardView: View {
             Text(sub)
                 .font(.system(size: 8.2))
                 .foregroundStyle(.secondary.opacity(0.8))
+                .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(7)
@@ -680,11 +722,14 @@ public struct PopoverDashboardView: View {
             Text(label)
                 .font(.system(size: 9.5))
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
             Spacer()
             HStack(spacing: 4) {
                 Circle().fill(color).frame(width: 5.5, height: 5.5)
                 Text(valueMs.map { String(format: "%.1f ms", $0) } ?? "-- ms")
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
         }
     }
@@ -701,6 +746,7 @@ public struct PopoverDashboardView: View {
                 Text(title)
                     .font(.system(size: 9.2))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Spacer()
                 Text(shown)
                     .font(.system(size: 9.5, weight: .medium, design: .monospaced))
@@ -716,10 +762,12 @@ public struct PopoverDashboardView: View {
             Text(k)
                 .font(.system(size: 9.3))
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
             Spacer()
             Text(v)
                 .font(.system(size: 9.5, weight: .medium, design: .monospaced))
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
         }
     }
 
@@ -731,6 +779,8 @@ public struct PopoverDashboardView: View {
                     .foregroundStyle(tint)
                 Text(title)
                     .font(.system(size: 9.5, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 7.5)
@@ -750,7 +800,7 @@ public struct PopoverDashboardView: View {
 
             GlisseContainer(spacing: 12) {
                 VStack(alignment: .leading, spacing: 13) {
-                    Text("PocketPulse v1.3.1 偏好设置")
+                    Text("PocketPulse v1.4 偏好设置")
                         .font(.system(size: 16, weight: .bold, design: .rounded))
 
                     VStack(alignment: .leading, spacing: 6) {

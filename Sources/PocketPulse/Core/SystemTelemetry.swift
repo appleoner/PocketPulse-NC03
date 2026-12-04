@@ -122,6 +122,106 @@ public final class SystemTelemetry: @unchecked Sendable {
         return interfaceName == "en0" ? .wifi_5GHz : .lanConnected
     }
 
+    public static func findSubnetInterfaceName(prefix: String = "192.168.0.") -> String? {
+        var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddrPtr) == 0, let firstAddr = ifaddrPtr else { return nil }
+        defer { freeifaddrs(ifaddrPtr) }
+
+        var matches: [String] = []
+        var cursor: UnsafeMutablePointer<ifaddrs>? = firstAddr
+        while let addr = cursor {
+            let flags = Int32(addr.pointee.ifa_flags)
+            let isUp = (flags & IFF_UP) != 0 && (flags & IFF_LOOPBACK) == 0
+            let name = String(cString: addr.pointee.ifa_name)
+            if isUp, !name.hasPrefix("utun"), let sa = addr.pointee.ifa_addr, Int32(sa.pointee.sa_family) == AF_INET {
+                var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                if getnameinfo(sa, socklen_t(sa.pointee.sa_len), &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST) == 0 {
+                    let ip = String(cString: hostname)
+                    if ip.hasPrefix(prefix) {
+                        matches.append(name)
+                    }
+                }
+            }
+            cursor = addr.pointee.ifa_next
+        }
+        // Prefer physical/USB en* interface if multiple exist
+        return matches.sorted { a, b in
+            if a == "en0" { return false }
+            if b == "en0" { return true }
+            return a < b
+        }.first
+    }
+
+    /// Direct kernel-level TCP latency check bound via IP_BOUND_IF to bypass Shadowrocket/Clash TUN (`utun*`)
+    public static func measureDirectTCPLatencyMs(
+        host: String,
+        port: UInt16,
+        bindSubnetPrefix: String = "192.168.0.",
+        timeout: TimeInterval = 1.5
+    ) async -> Double? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+                guard fd >= 0 else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                defer { Darwin.close(fd) }
+
+                if let ifName = findSubnetInterfaceName(prefix: bindSubnetPrefix) {
+                    var ifIndex = if_nametoindex(ifName)
+                    if ifIndex > 0 {
+                        _ = setsockopt(fd, IPPROTO_IP, IP_BOUND_IF, &ifIndex, socklen_t(MemoryLayout<UInt32>.size))
+                    }
+                }
+
+                let flags = fcntl(fd, F_GETFL, 0)
+                _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+
+                var addr = sockaddr_in()
+                addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+                addr.sin_family = sa_family_t(AF_INET)
+                addr.sin_port = port.bigEndian
+                guard inet_pton(AF_INET, host, &addr.sin_addr) == 1 else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+
+                let start = ProcessInfo.processInfo.systemUptime
+                let connRes = withUnsafePointer(to: &addr) {
+                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                        Darwin.connect(fd, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    }
+                }
+
+                if connRes == 0 {
+                    continuation.resume(returning: (ProcessInfo.processInfo.systemUptime - start) * 1000.0)
+                    return
+                }
+                if errno != EINPROGRESS {
+                    continuation.resume(returning: nil)
+                    return
+                }
+
+                var pfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+                let waitMs = Int32(max(100, timeout * 1000.0))
+                let pr = Darwin.poll(&pfd, 1, waitMs)
+                guard pr > 0 else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+
+                var soErr: Int32 = 0
+                var len = socklen_t(MemoryLayout<Int32>.size)
+                if getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &len) == 0, soErr == 0 {
+                    continuation.resume(returning: (ProcessInfo.processInfo.systemUptime - start) * 1000.0)
+                } else {
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
+    }
+
     public static func measureTCPLatencyMs(host: String, port: UInt16, timeout: TimeInterval = 2.0) async -> Double? {
         await withCheckedContinuation { continuation in
             let queue = DispatchQueue(label: "com.pocketpulse.ping.\(host)")

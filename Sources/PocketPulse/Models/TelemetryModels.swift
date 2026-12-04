@@ -39,6 +39,57 @@ public struct ConnectedClient: Identifiable, Codable, Sendable, Equatable {
     }
 }
 
+public struct BandScanResult: Identifiable, Sendable, Equatable {
+    public var id: String { band }
+    public let band: String
+    public let is5G: Bool
+    public let isCovered: Bool
+    public let rsrp: Int?
+    public let rsrq: Double?
+    public let sinr: Double?
+    public let signalLevel: Int
+    public let sysmode: String
+    public let score: Double
+
+    public init(
+        band: String,
+        is5G: Bool,
+        isCovered: Bool,
+        rsrp: Int? = nil,
+        rsrq: Double? = nil,
+        sinr: Double? = nil,
+        signalLevel: Int = 0,
+        sysmode: String = "",
+        score: Double = -999.0
+    ) {
+        self.band = band
+        self.is5G = is5G
+        self.isCovered = isCovered
+        self.rsrp = rsrp
+        self.rsrq = rsrq
+        self.sinr = sinr
+        self.signalLevel = signalLevel
+        self.sysmode = sysmode
+        self.score = score
+    }
+}
+
+public struct ESIMProfileEntry: Identifiable, Sendable, Equatable {
+    public let id: Int
+    public let iccid: String
+    public let name: String
+    public let isActive: Bool
+    public let raw: String
+
+    public init(id: Int, iccid: String, name: String, isActive: Bool, raw: String) {
+        self.id = id
+        self.iccid = iccid
+        self.name = name
+        self.isActive = isActive
+        self.raw = raw
+    }
+}
+
 public enum PhysicalLinkMedium: String, Sendable {
     case wifi7_6GHz = "Wi-Fi 7 · 6GHz"
     case wifi_5GHz  = "Wi-Fi · 5GHz"
@@ -81,12 +132,19 @@ public struct NC03Snapshot: Sendable {
     public var batterySafeChargeEnabled: Bool = false
     public var batteryPercent: Int? = nil      // nil until real value read (never fake 100%)
     public var isCharging: Bool = false
+    public var isOTGCharging: Bool = false
     public var temperatureC: Double? = nil
     public var uptimeText: String = "--"
     public var wanIP: String = "-"
+    public var wanNetmask: String = "-"
     public var wanGateway: String = "-"
     public var wanDNS: String = "-"
+    public var wanDNS2: String = "-"
     public var wanIPv6: String = "-"
+    public var wanIPv6DNS1: String = "-"
+    public var wanIPv6DNS2: String = "-"
+    public var wanMAC: String = "-"
+    public var wanInterfaceName: String = "-"
     public var isBridgeMode: Bool = false
     public var supports6G: Bool = false
     public var wifiWorkStatus: String = "open"
@@ -138,6 +196,32 @@ public struct NC03Snapshot: Sendable {
     public var mobileDataEnabled: Bool = true
     public var dataRoamingEnabled: Bool = false
 
+    // Live Hardware & Radio Telemetry Probes (v1.5.0)
+    public var batteryVoltageMv: Int? = nil
+    public var batteryCurrentMa: Int? = nil
+    public var batteryCapacityMah: Int? = nil
+    public var carrierAggregationActive: Bool = false
+    public var simIMSI: String = ""
+    public var simSPN: String = ""
+    public var wifi5GSubFreq: String = ""
+    public var wifiSecurityMode: String = ""
+    public var wifiCountry: String = ""
+    public var wifiDFSState: String = ""
+    public var isCradleConnected: Bool = false
+
+    // Device Hardware Fingerprint & eSIM (Feature 4)
+    public var manufacturer: String = ""
+    public var hardwareVersion: String = ""
+    public var modemVersion: String = ""
+    public var apVersion: String = ""
+    public var deviceIMEI: String = ""
+    public var deviceSN: String = ""
+    public var deviceMAC: String = ""
+    public var simMSISDN: String = ""
+    public var esimEID: String = ""
+    public var esimDefaultIndex: String = ""
+    public var esimProfiles: [ESIMProfileEntry] = []
+
     public var rawMGDBPreview: [String: String] = [:]
     public var diagnosticStatus: String = "等待首次轮询..."
 
@@ -162,6 +246,22 @@ public struct NC03Snapshot: Sendable {
 
     public var headerBandOrModeBadge: String {
         band ?? cellularModeTag
+    }
+
+    public var batteryVoltageText: String? {
+        guard let mv = batteryVoltageMv, mv > 0 else { return nil }
+        return String(format: "%.2fV", Double(mv) / 1000.0)
+    }
+
+    public var wifi5GSubFreqDisplay: String {
+        let lower = wifi5GSubFreq.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch lower {
+        case "w5_23": return "W52/W53"
+        case "w52":   return "W52"
+        case "w58":   return "W58"
+        case "":      return ""
+        default:      return lower.uppercased()
+        }
     }
 
     public var ramUsageRatio: Double {

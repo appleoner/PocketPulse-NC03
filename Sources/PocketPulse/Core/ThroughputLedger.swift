@@ -26,8 +26,37 @@ public final class ThroughputLedger {
         if let data = try? Data(contentsOf: fileURL),
            let loaded = try? JSONDecoder().decode(PersistedLedgerFile.self, from: data) {
             self.state = loaded
+            healStaleRolloverRecords()
         } else {
             self.state = PersistedLedgerFile()
+        }
+    }
+
+    private func previousDateKey(before now: Date) -> String? {
+        guard let prevDate = Calendar.current.date(byAdding: .day, value: -1, to: now) else { return nil }
+        return dateFormatter.string(from: prevDate)
+    }
+
+    private func healStaleRolloverRecords() {
+        let sortedKeys = state.recordsByDate.keys.sorted()
+        guard sortedKeys.count >= 2 else { return }
+        var didHeal = false
+        for idx in 1..<sortedKeys.count {
+            let prevKey = sortedKeys[idx - 1]
+            let curKey = sortedKeys[idx]
+            guard let prev = state.recordsByDate[prevKey],
+                  var cur = state.recordsByDate[curKey] else { continue }
+            if cur.routerDeltaBytes > 0 && cur.routerDeltaBytes == prev.routerDeltaBytes {
+                let macBytes = cur.macRxBytes &+ cur.macTxBytes
+                if macBytes < cur.routerDeltaBytes / 2 {
+                    cur.routerDeltaBytes = 0
+                    state.recordsByDate[curKey] = cur
+                    didHeal = true
+                }
+            }
+        }
+        if didHeal {
+            save()
         }
     }
 
@@ -59,14 +88,33 @@ public final class ThroughputLedger {
 
     public func syncRouterStats(dayBytes: UInt64?, monthBytes: UInt64?, now: Date = Date()) {
         let key = dateFormatter.string(from: now)
-        if let d = dayBytes, d > 0 {
-            var rec = state.recordsByDate[key] ?? DayThroughputRecord(
-                dateKey: key, macRxBytes: 0, macTxBytes: 0, routerDeltaBytes: 0, peakDownloadBps: 0, isFuture: false
-            )
-            rec.isFuture = false
-            rec.routerDeltaBytes = max(rec.routerDeltaBytes, d)
-            state.recordsByDate[key] = rec
-            save()
+        let prevKey = previousDateKey(before: now)
+
+        if let d = dayBytes {
+            var isRolloverSkew = false
+            if let pKey = prevKey,
+               var prevRec = state.recordsByDate[pKey],
+               prevRec.routerDeltaBytes > 50 * 1024 * 1024,
+               Calendar.current.component(.hour, from: now) < 2,
+               d >= prevRec.routerDeltaBytes {
+                let todayMac = (state.recordsByDate[key]?.macRxBytes ?? 0) &+ (state.recordsByDate[key]?.macTxBytes ?? 0)
+                if todayMac < d / 2 {
+                    isRolloverSkew = true
+                    prevRec.routerDeltaBytes = max(prevRec.routerDeltaBytes, d)
+                    state.recordsByDate[pKey] = prevRec
+                    save()
+                }
+            }
+
+            if !isRolloverSkew {
+                var rec = state.recordsByDate[key] ?? DayThroughputRecord(
+                    dateKey: key, macRxBytes: 0, macTxBytes: 0, routerDeltaBytes: 0, peakDownloadBps: 0, isFuture: false
+                )
+                rec.isFuture = false
+                rec.routerDeltaBytes = d
+                state.recordsByDate[key] = rec
+                save()
+            }
         }
         if let m = monthBytes, m > 0 {
             state.lastRouterMonthBytes = m

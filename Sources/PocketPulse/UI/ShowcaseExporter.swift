@@ -86,7 +86,7 @@ public struct ShowcasePosterView: View {
                         Text(ByteFormatter.speedString(uploadBps))
                             .font(.system(size: 20, weight: .semibold, design: .rounded))
                             .foregroundStyle(Color.white.opacity(0.92))
-                        Text("无限流量狂飙模式")
+                        Text("实时流量与射频看板")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(Color.mint)
                     }

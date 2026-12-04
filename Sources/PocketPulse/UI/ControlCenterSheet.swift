@@ -78,7 +78,43 @@ public struct ControlCenterSheet: View {
                             .glisseInteractiveSurface(in: RoundedRectangle(cornerRadius: 11, style: .continuous), tint: .orange)
                         }
 
-                        if let banner = vm.toastMessage {
+                        if vm.isScanningBands {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text(vm.bandScanProgressText ?? "正在扫描周边频段...")
+                                    .font(.system(size: 10.2, weight: .semibold))
+                                    .foregroundStyle(GlissePalette.cyan)
+                                    .lineLimit(1)
+                                Spacer()
+                                GlissePillButton("停止扫描", variant: .destructive) {
+                                    vm.stopBandScan()
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .glisseInteractiveSurface(in: Capsule(), tint: GlissePalette.fill)
+                            .transition(.opacity)
+                        } else if let busy = vm.activeControlTaskTitle {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text(busy)
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(GlissePalette.cyan)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text("处理中")
+                                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .glisseInteractiveSurface(in: Capsule(), tint: GlissePalette.fill)
+                            .transition(.opacity)
+                        } else if let banner = vm.toastMessage {
                             Text(banner)
                                 .font(.system(size: 10.5, weight: .medium))
                                 .foregroundStyle(GlissePalette.cyan)
@@ -106,6 +142,9 @@ public struct ControlCenterSheet: View {
                         }
                     }
                     .padding(.vertical, 4)
+                    .disabled(vm.isControlBusy || vm.isScanningBands)
+                    .opacity((vm.isControlBusy || vm.isScanningBands) ? 0.65 : 1.0)
+                    .animation(.easeInOut(duration: 0.18), value: vm.isControlBusy || vm.isScanningBands)
                 }
                 .clipped()
                 .scrollIndicators(.hidden)
@@ -148,6 +187,7 @@ public struct ControlCenterSheet: View {
                 HStack {
                     Text("5G 组网模式")
                         .font(.system(size: 11.5, weight: .medium))
+                        .lineLimit(1)
                     Spacer()
                     GlisseOptionStrip(
                         options: [
@@ -167,12 +207,21 @@ public struct ControlCenterSheet: View {
                 HStack {
                     Text("网络制式偏好")
                         .font(.system(size: 11.5, weight: .medium))
+                        .lineLimit(1)
                     Spacer()
-                    let acqOpts = vm.snapshot.acqOrderOptions.map { (value: $0.lowercased(), label: acqOrderLabel($0)) }
                     GlisseOptionStrip(
-                        options: acqOpts,
+                        options: [
+                            ("5g only", "仅 5G"),
+                            ("auto", "5G/4G 自动"),
+                            ("4g only", "仅 4G")
+                        ],
                         selection: Binding(
-                            get: { vm.snapshot.acqOrder.isEmpty ? "auto" : vm.snapshot.acqOrder.lowercased() },
+                            get: {
+                                let cur = vm.snapshot.acqOrder.lowercased()
+                                if cur == "5g only" || cur == "sa" { return "5g only" }
+                                if cur == "4g only" { return "4g only" }
+                                return "auto"
+                            },
                             set: { val in Task { await vm.updatePreferredNetworkMode(val) } }
                         )
                     )
@@ -183,6 +232,32 @@ public struct ControlCenterSheet: View {
                 Text("官方网页端隐藏了此入口；当前硬件实际开放以下频段。多选后点击锁定（顶部胶囊将同步展示已锁频段），或留空一键解锁全部频段。")
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        GlissePillButton(
+                            "扫描周边最优 5G",
+                            icon: "dot.radiowaves.left.and.right",
+                            variant: .filled,
+                            isLoading: vm.isScanningBands
+                        ) {
+                            vm.startBandScan(scan5G: true)
+                        }
+                        GlissePillButton(
+                            "测 4G",
+                            icon: "waveform.path.ecg",
+                            variant: .glass,
+                            disabled: vm.isScanningBands
+                        ) {
+                            vm.startBandScan(scan5G: false)
+                        }
+                        Spacer()
+                    }
+                    Text("将依次单锁运营商常用频段并等待基带重新驻留（每频段约 8~12 秒，测完自动恢复原锁频）；锁定单一频段后顶部胶囊将实时显示该频段（如 N41 / N79）。")
+                        .font(.system(size: 9.2))
+                        .foregroundStyle(.secondary.opacity(0.9))
+                }
+                .padding(.vertical, 2)
 
                 bandGridSection(
                     title: "5G NR 频段",
@@ -203,6 +278,11 @@ public struct ControlCenterSheet: View {
                     selection: $selectedLTEBands,
                     tint: GlissePalette.indigo
                 )
+
+                if !vm.bandScanResults.isEmpty {
+                    Divider().opacity(0.28)
+                    bandScanRankingSection
+                }
 
                 HStack(spacing: 8) {
                     GlissePillButton("一键全解锁", variant: .glass) {
@@ -230,31 +310,127 @@ public struct ControlCenterSheet: View {
         }
     }
 
+    private var bandScanRankingSection: some View {
+        let bestBand = vm.bandScanResults.first(where: { $0.isCovered })?.band
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("实测频段信号排行")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(GlissePalette.cyan)
+                .lineLimit(1)
+
+            ForEach(vm.bandScanResults) { item in
+                let isBest = (item.band == bestBand)
+                HStack(spacing: 8) {
+                    Text(item.band)
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(isBest ? GlissePalette.onGreen : (item.isCovered ? .primary : .secondary))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(width: 34, alignment: .leading)
+
+                    if isBest {
+                        Text("最优推荐")
+                            .font(.system(size: 8.8, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 1.5)
+                            .background(GlissePalette.onGreen.opacity(0.18), in: Capsule())
+                            .foregroundStyle(GlissePalette.onGreen)
+                    }
+
+                    Spacer()
+
+                    if item.isCovered {
+                        let rsrpStr = item.rsrp.map { "\($0) dBm" } ?? "-- dBm"
+                        let sinrStr = item.sinr.map { String(format: "SINR %.1f dB", $0) } ?? "SINR --"
+                        Text("\(rsrpStr) · \(sinrStr)")
+                            .font(.system(size: 9.8, weight: .medium, design: .monospaced))
+                            .foregroundStyle(isBest ? .primary : .secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    } else {
+                        Text("无覆盖")
+                            .font(.system(size: 9.8, design: .monospaced))
+                            .foregroundStyle(.secondary.opacity(0.7))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+
+                    if item.isCovered {
+                        GlissePillButton("锁此频段", variant: isBest ? .filled : .glass) {
+                            if item.is5G {
+                                selectedNRBands = [item.band]
+                                selectedLTEBands.removeAll()
+                            } else {
+                                selectedLTEBands = [item.band]
+                                selectedNRBands.removeAll()
+                            }
+                            Task {
+                                await vm.applyBandLock(
+                                    lteBands: item.is5G ? [] : [item.band],
+                                    nr5gBands: item.is5G ? [item.band] : []
+                                )
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
     private func bandGridSection(
         title: String,
         available: [String],
         selection: Binding<Set<String>>,
         tint: Color
     ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let bestBand = vm.bandScanResults.first(where: { $0.isCovered })?.band
+        let scannedMap = Dictionary(uniqueKeysWithValues: vm.bandScanResults.map { ($0.band, $0) })
+
+        return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(title)
                     .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
                 Spacer()
                 Text(selection.wrappedValue.isEmpty ? "自动 (未锁)" : "已选 \(selection.wrappedValue.count) 个")
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(selection.wrappedValue.isEmpty ? Color.secondary : tint)
+                    .lineLimit(1)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
                 ForEach(available, id: \.self) { band in
                     let isSelected = selection.wrappedValue.contains(band)
-                    GlisseChoiceChip(label: band, isSelected: isSelected, tint: tint) {
+                    let scanned = scannedMap[band]
+                    let isBest = (band == bestBand)
+                    let label = isBest ? "★ \(band)" : band
+                    let chipTint: Color = isBest && !isSelected ? GlissePalette.onGreen : tint
+                    let tip: String = {
+                        guard let scanned else { return band }
+                        if scanned.isCovered {
+                            let rsrpTxt = scanned.rsrp.map { "\($0)dBm" } ?? "--"
+                            let sinrTxt = scanned.sinr.map { String(format: "%.1fdB", $0) } ?? "--"
+                            return "\(band) 实测: RSRP \(rsrpTxt) / SINR \(sinrTxt)"
+                        }
+                        return "\(band) 实测: 无覆盖"
+                    }()
+
+                    GlisseChoiceChip(label: label, isSelected: isSelected, tint: chipTint) {
                         if isSelected {
                             selection.wrappedValue.remove(band)
                         } else {
                             selection.wrappedValue.insert(band)
                         }
                     }
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(isBest ? GlissePalette.onGreen.opacity(0.9) : Color.clear, lineWidth: 1.2)
+                            .allowsHitTesting(false)
+                    )
+                    .opacity(scanned?.isCovered == false ? 0.45 : 1.0)
+                    .help(tip)
                 }
             }
         }
@@ -263,15 +439,6 @@ public struct ControlCenterSheet: View {
     private func orderedSelection(_ set: Set<String>, against reference: [String]) -> [String] {
         guard !reference.isEmpty else { return set.sorted() }
         return reference.filter { set.contains($0) }
-    }
-
-    private func acqOrderLabel(_ raw: String) -> String {
-        switch raw.lowercased() {
-        case "auto":    return "5G/4G 自动"
-        case "4g only": return "仅 4G"
-        case "5g only": return "仅 5G"
-        default:        return raw
-        }
     }
 
     // MARK: - Tab 2: Power & Screen
@@ -307,6 +474,7 @@ public struct ControlCenterSheet: View {
                 HStack {
                     Text("电源运行策略")
                         .font(.system(size: 11.5, weight: .medium))
+                        .lineLimit(1)
                     Spacer()
                     GlisseOptionStrip(
                         options: [
@@ -325,6 +493,7 @@ public struct ControlCenterSheet: View {
                 HStack {
                     Text("无设备自动休眠")
                         .font(.system(size: 11.5, weight: .medium))
+                        .lineLimit(1)
                     Spacer()
                     GlisseOptionStrip(
                         options: [
@@ -346,6 +515,7 @@ public struct ControlCenterSheet: View {
                 HStack {
                     Text("屏幕熄屏时间")
                         .font(.system(size: 11.5, weight: .medium))
+                        .lineLimit(1)
                     Spacer()
                     GlisseOptionStrip(
                         options: [
@@ -371,6 +541,7 @@ public struct ControlCenterSheet: View {
                 HStack {
                     Text("发射功率")
                         .font(.system(size: 11.5, weight: .medium))
+                        .lineLimit(1)
                     Spacer()
                     GlisseOptionStrip(
                         options: [
@@ -391,6 +562,7 @@ public struct ControlCenterSheet: View {
                 HStack {
                     Text("访问隔离")
                         .font(.system(size: 11.5, weight: .medium))
+                        .lineLimit(1)
                     Spacer()
                     GlisseOptionStrip(
                         options: [
@@ -425,6 +597,19 @@ public struct ControlCenterSheet: View {
                         Task { await vm.recoverWifiNow() }
                     }
                 }
+
+                let wifiMeta: [String] = [
+                    vm.snapshot.wifi5GSubFreqDisplay.isEmpty ? nil : vm.snapshot.wifi5GSubFreqDisplay,
+                    vm.snapshot.wifiSecurityMode.isEmpty ? nil : vm.snapshot.wifiSecurityMode.uppercased().replacingOccurrences(of: "_", with: "/"),
+                    vm.snapshot.wifiCountry.isEmpty ? nil : vm.snapshot.wifiCountry.uppercased(),
+                    vm.snapshot.wifiDFSState == "NO_RADAR_DETECTED" ? "无雷达干扰" : (vm.snapshot.wifiDFSState.isEmpty ? nil : vm.snapshot.wifiDFSState)
+                ].compactMap { $0 }
+                if !wifiMeta.isEmpty {
+                    Divider().opacity(0.28)
+                    Text("5GHz 参数: \(wifiMeta.joined(separator: " · "))")
+                        .font(.system(size: 9.8, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
             }
 
             controlCard(title: "USB-C 直连有线共享", icon: "cable.connector") {
@@ -442,6 +627,7 @@ public struct ControlCenterSheet: View {
                 HStack {
                     Text("USB 控制器速率")
                         .font(.system(size: 11.5, weight: .medium))
+                        .lineLimit(1)
                     Spacer()
                     GlisseOptionStrip(
                         options: [
@@ -466,6 +652,7 @@ public struct ControlCenterSheet: View {
                 HStack {
                     Text("透传出口介质")
                         .font(.system(size: 11.5, weight: .medium))
+                        .lineLimit(1)
                     Spacer()
                     GlisseOptionStrip(
                         options: [
@@ -480,6 +667,7 @@ public struct ControlCenterSheet: View {
                     Text(vm.snapshot.isBridgeMode ? "当前状态: 已开启桥接" : "当前状态: NAT 路由模式")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                     Spacer()
                     GlissePillButton("应用并重启生效", icon: "checkmark.circle", variant: .filled) {
                         confirmPassthrough = true
@@ -502,9 +690,11 @@ public struct ControlCenterSheet: View {
                         Text("CPU 负载")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                         Spacer()
                         Text(vm.snapshot.cpuUsagePercent.map { "\($0)%" } ?? "--%")
                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .lineLimit(1)
                     }
                     GlisseProgressBar(
                         value: Double(min(100, max(0, cpu))) / 100.0,
@@ -518,9 +708,11 @@ public struct ControlCenterSheet: View {
                         Text("内存占用")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                         Spacer()
                         Text("\(vm.snapshot.ramUsageText) (\(ramPct)%)")
                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .lineLimit(1)
                     }
                     GlisseProgressBar(
                         value: ramRatio,
@@ -533,9 +725,41 @@ public struct ControlCenterSheet: View {
                     Text("活跃系统进程数")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                     Spacer()
                     Text(vm.snapshot.processCount.map { "\($0) procs" } ?? "--")
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .lineLimit(1)
+                }
+
+                let batMetrics: [String] = [
+                    vm.snapshot.temperatureC.map { String(format: "%.0f°C", $0) },
+                    vm.snapshot.batteryVoltageText,
+                    vm.snapshot.batteryCapacityMah.map { "\($0)mAh" }
+                ].compactMap { $0 }
+                if !batMetrics.isEmpty {
+                    HStack {
+                        Text("电池温度 / 电压 / 容量")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer()
+                        Text(batMetrics.joined(separator: " · "))
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .lineLimit(1)
+                    }
+                }
+
+                HStack {
+                    Text("载波聚合 (CA) 状态")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(vm.snapshot.carrierAggregationActive ? "已激活" : "未激活")
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(vm.snapshot.carrierAggregationActive ? GlissePalette.onGreen : .secondary)
+                        .lineLimit(1)
                 }
             }
 
@@ -593,13 +817,117 @@ public struct ControlCenterSheet: View {
                 HStack {
                     Text("远程软重启 NC03 路由器")
                         .font(.system(size: 11.5, weight: .medium))
+                        .lineLimit(1)
                     Spacer()
                     GlissePillButton("重启设备", icon: "arrow.counterclockwise", variant: .destructive) {
                         confirmReboot = true
                     }
                 }
             }
+
+            controlCard(title: "WAN 底座与运营商链路明细", icon: "network") {
+                copyableDetailRow("蜂窝网卡", value: vm.snapshot.wanInterfaceName)
+                copyableDetailRow("WAN IPv4", value: vm.snapshot.wanIP)
+                copyableDetailRow("子网掩码", value: vm.snapshot.wanNetmask)
+                copyableDetailRow("默认网关", value: vm.snapshot.wanGateway)
+                copyableDetailRow("IPv4 DNS 1", value: vm.snapshot.wanDNS)
+                copyableDetailRow("IPv4 DNS 2", value: vm.snapshot.wanDNS2)
+                copyableDetailRow("IPv6 DNS 1", value: vm.snapshot.wanIPv6DNS1)
+                copyableDetailRow("IPv6 DNS 2", value: vm.snapshot.wanIPv6DNS2)
+                copyableDetailRow("WAN MAC", value: vm.snapshot.wanMAC)
+            }
+
+            controlCard(title: "设备硬件指纹 & eSIM", icon: "cpu.fill") {
+                let modelLine = [vm.snapshot.manufacturer, vm.snapshot.productName, vm.snapshot.hardwareVersion]
+                    .filter { !$0.isEmpty && $0 != "-" }
+                    .joined(separator: " · ")
+                copyableDetailRow("设备型号", value: modelLine.isEmpty ? vm.snapshot.productName : modelLine)
+                copyableDetailRow("固件版本", value: vm.snapshot.softwareVersion)
+                if !vm.snapshot.modemVersion.isEmpty {
+                    copyableDetailRow("基带版本", value: vm.snapshot.modemVersion)
+                }
+                if !vm.snapshot.apVersion.isEmpty {
+                    copyableDetailRow("AP 版本", value: vm.snapshot.apVersion)
+                }
+                copyableDetailRow("IMEI", value: vm.snapshot.deviceIMEI, maskPrefix: 6, maskSuffix: 4)
+                copyableDetailRow("序列号 SN", value: vm.snapshot.deviceSN, maskPrefix: 4, maskSuffix: 4)
+                copyableDetailRow("设备 MAC", value: vm.snapshot.deviceMAC)
+                if !vm.snapshot.simMSISDN.isEmpty {
+                    copyableDetailRow("SIM 号码", value: vm.snapshot.simMSISDN)
+                }
+                if !vm.snapshot.simIMSI.isEmpty {
+                    copyableDetailRow("SIM IMSI", value: vm.snapshot.simIMSI, maskPrefix: 5, maskSuffix: 4)
+                }
+                if !vm.snapshot.simSPN.isEmpty {
+                    copyableDetailRow("SPN 标识", value: vm.snapshot.simSPN)
+                }
+                copyableDetailRow("eSIM EID", value: vm.snapshot.esimEID.isEmpty ? "未读取" : vm.snapshot.esimEID, maskPrefix: 6, maskSuffix: 4)
+
+                Divider().opacity(0.28)
+
+                if vm.snapshot.esimProfiles.isEmpty {
+                    Text("当前未写入 eSIM 配置文件")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(vm.snapshot.esimProfiles) { p in
+                        HStack {
+                            Text("\(p.id). \(p.name)")
+                                .font(.system(size: 10.5, weight: p.isActive ? .semibold : .medium))
+                                .lineLimit(1)
+                            Spacer()
+                            Text(ByteFormatter.maskedICCID(p.iccid))
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            if p.isActive {
+                                Text("启用中")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(GlissePalette.onGreen.opacity(0.18), in: Capsule())
+                                    .foregroundStyle(GlissePalette.onGreen)
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    private func copyableDetailRow(_ title: String, value: String, maskPrefix: Int = 0, maskSuffix: Int = 0) -> some View {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayVal: String = {
+            guard !trimmed.isEmpty, trimmed != "-", trimmed != "未读取" else {
+                return trimmed.isEmpty ? "-" : trimmed
+            }
+            if maskPrefix > 0 && maskSuffix > 0 && trimmed.count > (maskPrefix + maskSuffix + 2) {
+                return "\(trimmed.prefix(maskPrefix))••••\(trimmed.suffix(maskSuffix))"
+            }
+            return trimmed
+        }()
+        return Button {
+            guard !trimmed.isEmpty, trimmed != "-", trimmed != "未读取" else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(trimmed, forType: .string)
+            vm.showToast("已复制 \(title): \(trimmed)")
+        } label: {
+            HStack {
+                Text(title)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                Text(displayVal)
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .lineLimit(1)
+                    .textSelection(.enabled)
+            }
+        }
+        .buttonStyle(.plain)
+        .help("点击复制完整 \(title)")
     }
 
     private func controlCard<Content: View>(title: String, icon: String, @ViewBuilder content: () -> Content) -> some View {

@@ -38,6 +38,14 @@ public final class DashboardViewModel: ObservableObject {
     @Published public var fupSuspected: Bool = false
     @Published public var isPanelVisible: Bool = true
     @Published public var isRedialing: Bool = false
+    @Published public var activeControlTaskTitle: String? = nil
+    @Published public var bandScanResults: [BandScanResult] = []
+    @Published public var isScanningBands: Bool = false
+    @Published public var bandScanProgressText: String? = nil
+
+    public var isControlBusy: Bool { activeControlTaskTitle != nil }
+
+    private var bandScanTask: Task<Void, Never>? = nil
 
     public var onStatusBarNeedsRedraw: (() -> Void)?
     public private(set) var savedPassword: String = ""
@@ -48,9 +56,18 @@ public final class DashboardViewModel: ObservableObject {
     private var speedTimer: Timer?
     private var tickCounter: Int = 0
     private var pollCount: Int = 0
-    private var isControlWriteInFlight: Bool = false
     private var lastPublicIPFetchDate: Date?
     private var consecutiveCappedSamples: Int = 0
+    private var lastRouterRxBytes: UInt64? = nil
+    private var lastRouterTxBytes: UInt64? = nil
+    private var lastRouterBytesTime: TimeInterval? = nil
+    private var routerDownloadBps: Double = 0
+    private var routerUploadBps: Double = 0
+    private var routerSpeedValidUntil: TimeInterval = 0
+    private var smoothedRouterDownBps: Double = 0
+    private var smoothedRouterUpBps: Double = 0
+    private var lastRouterDeltaTime: TimeInterval = 0
+    private var hasRouterFlushAnchor: Bool = false
 
     /// Prioritizes NC03's router-wide 1-day usage when available, else Mac NIC today delta
     public var effectiveDayBytes: UInt64 {
@@ -131,6 +148,7 @@ public final class DashboardViewModel: ObservableObject {
             snapshot.batterySafeChargeEnabled = targetState
         }
         let ok = await runControlAction(
+            taskTitle: targetState ? "正在开启电池寿命保护..." : "正在关闭电池寿命保护...",
             successMsg: targetState ? "已开启电池寿命保护模式" : "已关闭电池寿命保护模式",
             failMsg: "电池保护开关切换失败"
         ) { try await self.nc03Client.setBatterySafeCharge(enabled: targetState) }
@@ -139,6 +157,7 @@ public final class DashboardViewModel: ObservableObject {
 
     @discardableResult
     private func runControlAction(
+        taskTitle: String,
         successMsg: String,
         failMsg: String,
         refreshAfter: Bool = true,
@@ -152,12 +171,12 @@ public final class DashboardViewModel: ObservableObject {
             showToast("尚未登录 NC03，请在「设置」确认管理密码")
             return false
         }
-        guard !isControlWriteInFlight else {
-            showToast("上一条控制指令正在执行，请稍候...")
+        guard activeControlTaskTitle == nil && !isScanningBands else {
+            showToast(isScanningBands ? "正在扫描周边频段，请稍候或先停止扫描..." : "上一条控制指令正在执行，请稍候...")
             return false
         }
-        isControlWriteInFlight = true
-        defer { isControlWriteInFlight = false }
+        activeControlTaskTitle = taskTitle
+        defer { activeControlTaskTitle = nil }
         do {
             let ok = try await operation()
             if ok {
@@ -179,7 +198,11 @@ public final class DashboardViewModel: ObservableObject {
     public func applyBandLock(lteBands: [String], nr5gBands: [String]) async {
         let count = lteBands.count + nr5gBands.count
         let msg = count == 0 ? "已解锁全部 4G/5G 频段" : "已下发频段锁定（共 \(count) 个频段）"
-        await runControlAction(successMsg: msg, failMsg: "频段锁定下发失败") {
+        await runControlAction(
+            taskTitle: count == 0 ? "正在解锁全部频段..." : "正在锁定 5G/4G 频段...",
+            successMsg: msg,
+            failMsg: "频段锁定下发失败"
+        ) {
             try await self.nc03Client.setBandLock(lteBands: lteBands, nr5gBands: nr5gBands)
         }
     }
@@ -189,15 +212,41 @@ public final class DashboardViewModel: ObservableObject {
     }
 
     public func updateNR5GConfigMode(_ mode: String) async {
-        await runControlAction(successMsg: "5G 模式已切换为 \(mode.uppercased())", failMsg: "5G 模式切换失败") {
+        let prev = snapshot.nr5gConfigMode
+        if snapshot.isConnectedToNC03 && snapshot.isLoggedIn {
+            snapshot.nr5gConfigMode = mode
+        }
+        let ok = await runControlAction(
+            taskTitle: "正在切换 5G 模式为 \(mode.uppercased())...",
+            successMsg: "5G 模式已切换为 \(mode.uppercased())",
+            failMsg: "5G 模式切换失败"
+        ) {
             try await self.nc03Client.setNR5GConfigMode(mode)
         }
+        if !ok { snapshot.nr5gConfigMode = prev }
     }
 
     public func updatePreferredNetworkMode(_ acqOrder: String) async {
-        await runControlAction(successMsg: "网络制式已切换为 \(acqOrder)", failMsg: "网络制式切换失败") {
+        let prev = snapshot.acqOrder
+        if snapshot.isConnectedToNC03 && snapshot.isLoggedIn {
+            snapshot.acqOrder = acqOrder
+        }
+        let label: String = {
+            switch acqOrder.lowercased() {
+            case "5g only": return "仅 5G"
+            case "4g only": return "仅 4G"
+            case "auto":    return "5G/4G 自动"
+            default:        return acqOrder
+            }
+        }()
+        let ok = await runControlAction(
+            taskTitle: "正在切换网络制式为 \(label)...",
+            successMsg: "网络制式已切换为 \(label)",
+            failMsg: "网络制式切换失败"
+        ) {
             try await self.nc03Client.setPreferredNetworkMode(acqOrder)
         }
+        if !ok { snapshot.acqOrder = prev }
     }
 
     public func redialForNewIP() async {
@@ -209,9 +258,13 @@ public final class DashboardViewModel: ObservableObject {
             showToast("尚未登录 NC03，请在「设置」确认管理密码")
             return
         }
-        guard !isRedialing else { return }
+        guard !isRedialing && activeControlTaskTitle == nil else { return }
         isRedialing = true
-        defer { isRedialing = false }
+        activeControlTaskTitle = "正在断开移动数据重拨换 IP..."
+        defer {
+            isRedialing = false
+            activeControlTaskTitle = nil
+        }
         showToast("正在断开移动数据重拨换 IP...")
         do {
             _ = try await nc03Client.setMobileData(enabled: false)
@@ -232,6 +285,7 @@ public final class DashboardViewModel: ObservableObject {
             snapshot.mobileDataEnabled = enabled
         }
         let ok = await runControlAction(
+            taskTitle: enabled ? "正在开启移动数据..." : "正在关闭移动数据...",
             successMsg: enabled ? "移动数据已开启" : "移动数据已关闭",
             failMsg: "移动数据开关失败"
         ) { try await self.nc03Client.setMobileData(enabled: enabled) }
@@ -244,6 +298,7 @@ public final class DashboardViewModel: ObservableObject {
             snapshot.dataRoamingEnabled = enabled
         }
         let ok = await runControlAction(
+            taskTitle: enabled ? "正在开启数据漫游..." : "正在关闭数据漫游...",
             successMsg: enabled ? "数据漫游已开启" : "数据漫游已关闭",
             failMsg: "数据漫游开关失败"
         ) { try await self.nc03Client.setDataRoaming(enabled: enabled) }
@@ -256,6 +311,7 @@ public final class DashboardViewModel: ObservableObject {
             snapshot.fastBootEnabled = enabled
         }
         let ok = await runControlAction(
+            taskTitle: enabled ? "正在开启快启待机..." : "正在关闭快启待机...",
             successMsg: enabled ? "已开启快启待机" : "已关闭快启待机",
             failMsg: "快启待机设置失败"
         ) { try await self.nc03Client.setFastBoot(enabled: enabled) }
@@ -264,6 +320,7 @@ public final class DashboardViewModel: ObservableObject {
 
     public func rebootRouter() async {
         await runControlAction(
+            taskTitle: "正在发送远程软重启指令...",
             successMsg: "重启指令已发送，NC03 将在约 30 秒后恢复连接",
             failMsg: "远程重启失败",
             refreshAfter: false
@@ -271,25 +328,43 @@ public final class DashboardViewModel: ObservableObject {
     }
 
     public func updatePowerSavingMode(_ mode: String) async {
-        await runControlAction(
+        let prev = snapshot.powerSavingMode
+        if snapshot.isConnectedToNC03 && snapshot.isLoggedIn {
+            snapshot.powerSavingMode = mode
+        }
+        let ok = await runControlAction(
+            taskTitle: mode == "eco" ? "正在切换 ECO 省电模式..." : "正在恢复标准性能模式...",
             successMsg: mode == "eco" ? "已切换为 ECO 省电模式" : "已切换为标准性能模式",
             failMsg: "电源策略切换失败"
         ) { try await self.nc03Client.setPowerSavingMode(mode) }
+        if !ok { snapshot.powerSavingMode = prev }
     }
 
     public func updateAutoSleep(_ timer: String) async {
-        await runControlAction(
+        let prev = snapshot.autoSleepTimer
+        if snapshot.isConnectedToNC03 && snapshot.isLoggedIn {
+            snapshot.autoSleepTimer = timer
+        }
+        let ok = await runControlAction(
+            taskTitle: timer == "0" ? "正在关闭自动休眠..." : "正在设置自动休眠为 \(timer)...",
             successMsg: timer == "0" ? "已关闭无连接自动休眠" : "自动休眠已设为 \(timer)",
             failMsg: "自动休眠设置失败"
         ) { try await self.nc03Client.setAutoSleep(timer: timer) }
+        if !ok { snapshot.autoSleepTimer = prev }
     }
 
     public func updateLCDTurnOffTime(_ secs: String) async {
+        let prev = snapshot.lcdTurnOffSeconds
+        if snapshot.isConnectedToNC03 && snapshot.isLoggedIn {
+            snapshot.lcdTurnOffSeconds = secs
+        }
         let isEco = (snapshot.powerSavingMode == "eco")
-        await runControlAction(
+        let ok = await runControlAction(
+            taskTitle: "正在设置屏幕熄屏时间 (\(secs)s)...",
             successMsg: "屏幕熄屏时间已设为 \(secs) 秒",
             failMsg: "熄屏时间设置失败"
         ) { try await self.nc03Client.setLCDTurnOffTime(seconds: secs, isEco: isEco) }
+        if !ok { snapshot.lcdTurnOffSeconds = prev }
     }
 
     public func toggleACAutoStart(_ enabled: Bool) async {
@@ -298,6 +373,7 @@ public final class DashboardViewModel: ObservableObject {
             snapshot.acAutoStartEnabled = enabled
         }
         let ok = await runControlAction(
+            taskTitle: enabled ? "正在开启插电自动开机..." : "正在关闭插电自动开机...",
             successMsg: enabled ? "已开启插电自动开机" : "已关闭插电自动开机",
             failMsg: "插电自动开机设置失败"
         ) { try await self.nc03Client.setACAutoStart(enabled: enabled) }
@@ -305,14 +381,21 @@ public final class DashboardViewModel: ObservableObject {
     }
 
     public func updateWifiTxPower(_ level: String) async {
-        await runControlAction(
+        let prev = snapshot.wifiTxPowerLevel
+        if snapshot.isConnectedToNC03 && snapshot.isLoggedIn {
+            snapshot.wifiTxPowerLevel = level
+        }
+        let ok = await runControlAction(
+            taskTitle: "正在调整 Wi-Fi 发射功率...",
             successMsg: "Wi-Fi 发射功率已更新",
             failMsg: "Wi-Fi 发射功率设置失败"
         ) { try await self.nc03Client.setWifiTxPower(level: level) }
+        if !ok { snapshot.wifiTxPowerLevel = prev }
     }
 
     public func updateWifiPrivacy(isolate: String, priSwitch: String) async {
         await runControlAction(
+            taskTitle: "正在更新 Wi-Fi 访问隔离策略...",
             successMsg: "Wi-Fi 隔离策略已更新",
             failMsg: "Wi-Fi 隔离策略设置失败"
         ) { try await self.nc03Client.setWifiPrivacySeparator(isolate: isolate, priSwitch: priSwitch) }
@@ -320,6 +403,7 @@ public final class DashboardViewModel: ObservableObject {
 
     public func toggleWifiTotalSwitch(_ enabled: Bool) async {
         await runControlAction(
+            taskTitle: enabled ? "正在开启 Wi-Fi 无线广播..." : "正在关闭 Wi-Fi 无线广播...",
             successMsg: enabled ? "Wi-Fi 无线广播已开启" : "Wi-Fi 无线广播已关闭（USB-C 有线仍可用）",
             failMsg: "Wi-Fi 总开关设置失败"
         ) { try await self.nc03Client.setWifiTotalSwitch(enabled: enabled) }
@@ -328,6 +412,7 @@ public final class DashboardViewModel: ObservableObject {
     public func recoverWifiNow() async {
         let ssid = snapshot.rawMGDBPreview["wifi_ssid_0"] ?? "Zero"
         await runControlAction(
+            taskTitle: "正在退出 ECO 并强制重启 5GHz Wi-Fi...",
             successMsg: "已下发退出 ECO 并重启 5GHz Wi-Fi 指令，请稍候 5 秒搜索热点",
             failMsg: "Wi-Fi 强制恢复失败"
         ) { try await self.nc03Client.forceRecoverWifi(ssid: ssid) }
@@ -339,6 +424,7 @@ public final class DashboardViewModel: ObservableObject {
             snapshot.usbTetheringEnabled = enabled
         }
         let ok = await runControlAction(
+            taskTitle: enabled ? "正在开启 USB-C 共享..." : "正在关闭 USB-C 共享...",
             successMsg: enabled ? "USB-C 有线网络共享已开启" : "USB-C 有线网络共享已关闭",
             failMsg: "USB 共享设置失败"
         ) { try await self.nc03Client.setUSBTethering(enabled: enabled) }
@@ -346,18 +432,202 @@ public final class DashboardViewModel: ObservableObject {
     }
 
     public func updateUSBSpeedType(_ speed: String) async {
-        await runControlAction(
+        let prev = snapshot.usbSpeedType
+        if snapshot.isConnectedToNC03 && snapshot.isLoggedIn {
+            snapshot.usbSpeedType = speed
+        }
+        let ok = await runControlAction(
+            taskTitle: "正在切换 USB \(speed) 模式...",
             successMsg: "USB 速率模式已切换为 USB \(speed)",
             failMsg: "USB 速率切换失败"
         ) { try await self.nc03Client.setUSBSpeedType(speed) }
+        if !ok { snapshot.usbSpeedType = prev }
     }
 
     public func applyIPPassthrough(enabled: Bool, lanType: String) async {
         await runControlAction(
+            taskTitle: "正在配置 IP 透传并准备重启...",
             successMsg: enabled ? "已开启 IP 透传（\(lanType)），NC03 将重启生效" : "已关闭 IP 透传，NC03 将重启恢复路由模式",
             failMsg: "IP 透传设置失败",
             refreshAfter: false
         ) { try await self.nc03Client.setIPPassthrough(enabled: enabled, lanType: lanType) }
+    }
+
+    public func suggestedCandidateBands(is5G: Bool) -> [String] {
+        let imsi = snapshot.simIMSI.trimmingCharacters(in: .whitespacesAndNewlines)
+        let opUpper = (snapshot.operatorName + " " + snapshot.simSPN).uppercased()
+
+        let preferred: [String]
+        if imsi.hasPrefix("46000") || imsi.hasPrefix("46002") || imsi.hasPrefix("46004") || imsi.hasPrefix("46007") || imsi.hasPrefix("46008")
+            || opUpper.contains("移动") || opUpper.contains("CMCC") {
+            preferred = is5G ? ["N28", "N41", "N79"] : ["B3", "B8", "B38", "B41"]
+        } else if imsi.hasPrefix("46001") || imsi.hasPrefix("46003") || imsi.hasPrefix("46005") || imsi.hasPrefix("46006") || imsi.hasPrefix("46009") || imsi.hasPrefix("46011")
+            || opUpper.contains("联通") || opUpper.contains("电信") || opUpper.contains("CUCC") || opUpper.contains("CTCC") {
+            preferred = is5G ? ["N1", "N28", "N78"] : ["B1", "B3", "B5", "B8"]
+        } else if imsi.hasPrefix("46015") || opUpper.contains("广电") {
+            preferred = is5G ? ["N28", "N41", "N79"] : ["B3", "B8", "B38", "B41"]
+        } else {
+            preferred = is5G ? ["N1", "N3", "N28", "N41", "N77", "N78", "N79"] : ["B1", "B3", "B5", "B8", "B28", "B38", "B41"]
+        }
+
+        let available = is5G ? snapshot.availableNR5GBands : snapshot.availableLTEBands
+        guard !available.isEmpty else { return preferred }
+        let availSet = Set(available)
+        let filtered = preferred.filter { availSet.contains($0) }
+        return filtered.isEmpty ? Array(available.prefix(5)) : filtered
+    }
+
+    public func startBandScan(scan5G: Bool) {
+        guard snapshot.isConnectedToNC03 else {
+            showToast("当前未连接到 NC03 (192.168.0.1)")
+            return
+        }
+        guard snapshot.isLoggedIn else {
+            showToast("尚未登录 NC03，请在「设置」确认管理密码")
+            return
+        }
+        guard !isControlBusy && !isScanningBands else { return }
+
+        let candidates = suggestedCandidateBands(is5G: scan5G)
+        guard !candidates.isEmpty else {
+            showToast("未检测到可探测的\(scan5G ? " 5G" : " 4G") 频段列表")
+            return
+        }
+
+        let prevLTE = snapshot.lockedLTEBands
+        let prevNR = snapshot.lockedNR5GBands
+
+        var orderedCandidates = candidates
+        var alreadyLockedFirst = false
+        if scan5G, prevLTE.isEmpty, prevNR.count == 1, let curIdx = orderedCandidates.firstIndex(of: prevNR[0]) {
+            let first = orderedCandidates.remove(at: curIdx)
+            orderedCandidates.insert(first, at: 0)
+            alreadyLockedFirst = true
+        } else if !scan5G, prevNR.isEmpty, prevLTE.count == 1, let curIdx = orderedCandidates.firstIndex(of: prevLTE[0]) {
+            let first = orderedCandidates.remove(at: curIdx)
+            orderedCandidates.insert(first, at: 0)
+            alreadyLockedFirst = true
+        }
+
+        isScanningBands = true
+        bandScanResults = []
+        bandScanProgressText = "准备扫描 \(orderedCandidates.count) 个\(scan5G ? "5G" : "4G")频段..."
+
+        bandScanTask = Task { [weak self] in
+            guard let self else { return }
+            var results: [BandScanResult] = []
+            var encounteredError: String? = nil
+
+            for (idx, band) in orderedCandidates.enumerated() {
+                if Task.isCancelled { break }
+                let skipLockSwitch = (idx == 0 && alreadyLockedFirst)
+
+                if !skipLockSwitch {
+                    self.bandScanProgressText = "正在切至 \(band) (\(idx + 1)/\(orderedCandidates.count)) · 等待基带重新驻留..."
+                    do {
+                        _ = try await self.nc03Client.setBandLock(
+                            lteBands: scan5G ? [] : [band],
+                            nr5gBands: scan5G ? [band] : []
+                        )
+                    } catch {
+                        encounteredError = error.localizedDescription
+                        break
+                    }
+                    // Wait 3.5s so the modem drops the previous band before sampling (avoids stale metrics)
+                    try? await Task.sleep(nanoseconds: 3_500_000_000)
+                    if Task.isCancelled { break }
+                } else {
+                    self.bandScanProgressText = "正在采样当前已锁频段 \(band) (1/\(orderedCandidates.count))..."
+                }
+
+                let maxPolls = skipLockSwitch ? 2 : 10
+                let pollIntervalNs: UInt64 = skipLockSwitch ? 800_000_000 : 1_000_000_000
+                var validSamples: [(rsrp: Int, rsrq: Double?, sinr: Double?, sigLevel: Int, sysmode: String)] = []
+
+                for attempt in 0..<maxPolls {
+                    if Task.isCancelled { break }
+                    if let m = try? await self.nc03Client.probeRadioMetrics() {
+                        let sysLower = m.sysmode.lowercased()
+                        let modeMatched = scan5G
+                            ? (sysLower.contains("nr") || sysLower.contains("5g"))
+                            : (sysLower.contains("lte") || sysLower.contains("4g"))
+                        let isOnline = (m.dialStatus.lowercased() == "connected" || m.sigLevel > 0)
+                        if modeMatched && isOnline, let rsrp = m.rsrp {
+                            validSamples.append((rsrp, m.rsrq, m.sinr, m.sigLevel, m.sysmode))
+                            self.bandScanProgressText = "已驻留 \(band) (\(idx + 1)/\(orderedCandidates.count)) · 采样 RSRP/SINR..."
+                            let sinrCount = validSamples.filter { $0.sinr != nil }.count
+                            if (validSamples.count >= 2 && sinrCount >= 1) || validSamples.count >= 3 {
+                                break
+                            }
+                        }
+                    }
+                    if attempt + 1 < maxPolls {
+                        try? await Task.sleep(nanoseconds: pollIntervalNs)
+                    }
+                }
+
+                let isCovered = !validSamples.isEmpty
+                let avgRSRP: Int? = isCovered
+                    ? Int((Double(validSamples.reduce(0) { $0 + $1.rsrp }) / Double(validSamples.count)).rounded())
+                    : nil
+                let rsrqVals = validSamples.compactMap { $0.rsrq }
+                let avgRSRQ: Double? = rsrqVals.isEmpty ? nil : (rsrqVals.reduce(0, +) / Double(rsrqVals.count))
+                let sinrVals = validSamples.compactMap { $0.sinr }
+                let avgSINR: Double? = sinrVals.isEmpty ? nil : (sinrVals.reduce(0, +) / Double(sinrVals.count))
+                let bestSig = validSamples.map(\.sigLevel).max() ?? 0
+                let sampleSys = validSamples.last?.sysmode ?? ""
+
+                let score: Double = isCovered
+                    ? Double(avgRSRP ?? -140) + (avgSINR ?? 0.0) * 1.5
+                    : -999.0
+
+                let entry = BandScanResult(
+                    band: band,
+                    is5G: scan5G,
+                    isCovered: isCovered,
+                    rsrp: avgRSRP,
+                    rsrq: avgRSRQ,
+                    sinr: avgSINR,
+                    signalLevel: bestSig,
+                    sysmode: sampleSys,
+                    score: score
+                )
+                results.append(entry)
+                results.sort {
+                    if $0.isCovered != $1.isCovered { return $0.isCovered }
+                    return $0.score > $1.score
+                }
+                self.bandScanResults = results
+            }
+
+            let wasCancelled = Task.isCancelled
+            self.bandScanProgressText = "正在恢复原锁频设置..."
+            _ = try? await self.nc03Client.setBandLock(lteBands: prevLTE, nr5gBands: prevNR)
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+
+            self.bandScanProgressText = nil
+            self.isScanningBands = false
+            self.bandScanTask = nil
+            await self.pollRouterAndLatency(force: true)
+
+            if wasCancelled {
+                self.showToast("扫描已停止，已恢复原锁频设置")
+            } else if let err = encounteredError, results.isEmpty {
+                self.showToast("频段扫描失败: \(err)")
+            } else if let best = results.first(where: { $0.isCovered }), let rsrp = best.rsrp {
+                let sinrText = best.sinr.map { String(format: "%.1fdB", $0) } ?? "--"
+                self.showToast("扫描完成！推荐最优频段: \(best.band) (RSRP \(rsrp)dBm / SINR \(sinrText))")
+            } else {
+                self.showToast("扫描完成，但未在候选频段测到稳定信号")
+            }
+        }
+    }
+
+    public func stopBandScan() {
+        bandScanTask?.cancel()
+        if isScanningBands {
+            bandScanProgressText = "正在停止并恢复原锁频..."
+        }
     }
 
     public func exportShowcaseToClipboard() {
@@ -402,8 +672,30 @@ public final class DashboardViewModel: ObservableObject {
         localIP = sample.localIP
         activeInterfaceName = sample.interfaceName
 
-        var down = sample.downloadBps
-        var up = sample.uploadBps
+        let now = ProcessInfo.processInfo.systemUptime
+        let age = now - lastRouterDeltaTime
+        let targetRouterDown: Double
+        let targetRouterUp: Double
+        if !snapshot.isConnectedToNC03 || now > routerSpeedValidUntil {
+            targetRouterDown = 0
+            targetRouterUp = 0
+        } else if age <= 10.0 {
+            targetRouterDown = routerDownloadBps
+            targetRouterUp = routerUploadBps
+        } else {
+            let factor = max(0.0, 1.0 - (age - 10.0) / 4.0)
+            targetRouterDown = routerDownloadBps * factor
+            targetRouterUp = routerUploadBps * factor
+        }
+        smoothedRouterDownBps = (targetRouterDown == 0 && smoothedRouterDownBps < 512)
+            ? 0
+            : (smoothedRouterDownBps * 0.45 + targetRouterDown * 0.55)
+        smoothedRouterUpBps = (targetRouterUp == 0 && smoothedRouterUpBps < 512)
+            ? 0
+            : (smoothedRouterUpBps * 0.45 + targetRouterUp * 0.55)
+
+        var down = max(sample.downloadBps, smoothedRouterDownBps)
+        var up = max(sample.uploadBps, smoothedRouterUpBps)
 
         if isDemoBoostMode {
             let wave = (sin(Double(tickCounter) * 0.45) + 1.2) * 0.5
@@ -435,8 +727,8 @@ public final class DashboardViewModel: ObservableObject {
 
         onStatusBarNeedsRedraw?()
 
-        let routerInterval = isPanelVisible ? 3 : 12
-        if tickCounter % routerInterval == 0 && !isControlWriteInFlight {
+        let routerInterval = isPanelVisible ? 2 : 10
+        if tickCounter % routerInterval == 0 && !isControlBusy && !isScanningBands {
             await pollRouterAndLatency(force: false)
         }
 
@@ -454,7 +746,7 @@ public final class DashboardViewModel: ObservableObject {
     }
 
     private func pollRouterAndLatency(force: Bool) async {
-        async let hop1 = SystemTelemetry.measureTCPLatencyMs(host: "192.168.0.1", port: 80, timeout: 1.5)
+        async let hop1 = SystemTelemetry.measureDirectTCPLatencyMs(host: "192.168.0.1", port: 80, bindSubnetPrefix: "192.168.0.", timeout: 1.5)
         async let hop2 = SystemTelemetry.measureTCPLatencyMs(host: "1.1.1.1", port: 443, timeout: 2.0)
 
         let (lanMs, wanMs) = await (hop1, hop2)
@@ -479,6 +771,39 @@ public final class DashboardViewModel: ObservableObject {
             )
             let previousWAN = snapshot.wanIP
             snapshot = result.snapshot
+            if let rx = snapshot.lifetimeRxBytes, let tx = snapshot.lifetimeTxBytes {
+                let now = ProcessInfo.processInfo.systemUptime
+                if let prevRx = lastRouterRxBytes, let prevTx = lastRouterTxBytes, let prevT = lastRouterBytesTime {
+                    let dt = now - prevT
+                    if rx > prevRx || tx > prevTx {
+                        let minFlushSec: Double = hasRouterFlushAnchor ? 4.8 : 5.0
+                        let effectiveDt = max(dt, minFlushSec)
+                        if dt >= 0.5 && dt <= 35.0 {
+                            routerDownloadBps = rx >= prevRx ? Double(rx - prevRx) / effectiveDt : 0
+                            routerUploadBps = tx >= prevTx ? Double(tx - prevTx) / effectiveDt : 0
+                            lastRouterDeltaTime = now
+                            routerSpeedValidUntil = now + 14.0
+                        }
+                        hasRouterFlushAnchor = true
+                        lastRouterRxBytes = rx
+                        lastRouterTxBytes = tx
+                        lastRouterBytesTime = now
+                    } else if dt > 35.0 {
+                        hasRouterFlushAnchor = false
+                        lastRouterRxBytes = rx
+                        lastRouterTxBytes = tx
+                        lastRouterBytesTime = now
+                        routerDownloadBps = 0
+                        routerUploadBps = 0
+                    }
+                } else {
+                    hasRouterFlushAnchor = false
+                    lastRouterRxBytes = rx
+                    lastRouterTxBytes = tx
+                    lastRouterBytesTime = now
+                    lastRouterDeltaTime = now
+                }
+            }
             if self.lanLatencyMs == nil {
                 self.lanLatencyMs = result.httpLatencyMs
             }
@@ -525,6 +850,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private let popover = NSPopover()
     private var hudWindow: NSPanel?
     private var vm: DashboardViewModel!
+    private var outsideClickMonitor: Any? = nil
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         vm = DashboardViewModel()
@@ -602,11 +928,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         return f.width > 10 && f.minX >= screen.frame.minX && f.maxX <= screen.frame.maxX && btnWindow.isVisible
     }
 
+    private func showPopover(relativeTo button: NSStatusBarButton) {
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+        NSApp.activate(ignoringOtherApps: true)
+        vm.isPanelVisible = true
+
+        if let existing = outsideClickMonitor {
+            NSEvent.removeMonitor(existing)
+            outsideClickMonitor = nil
+        }
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.popover.isShown else { return }
+                if self.popover.contentViewController?.view.window?.attachedSheet == nil {
+                    self.popover.performClose(nil)
+                }
+            }
+        }
+    }
+
     private func presentDashboardOnLaunch() {
         if isStatusItemActuallyOnScreen(), let button = statusItem.button {
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            NSApp.activate(ignoringOtherApps: true)
-            vm.isPanelVisible = true
+            showPopover(relativeTo: button)
         } else {
             showHUDWindow()
         }
@@ -675,9 +1019,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if popover.isShown {
             popover.performClose(sender)
         } else {
-            popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
-            NSApp.activate(ignoringOtherApps: true)
-            vm.isPanelVisible = true
+            showPopover(relativeTo: sender)
         }
     }
 
@@ -696,7 +1038,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         NSApplication.shared.terminate(nil)
     }
 
+    func applicationDidResignActive(_ notification: Notification) {
+        if popover.isShown, popover.contentViewController?.view.window?.attachedSheet == nil {
+            popover.performClose(nil)
+        }
+    }
+
     func popoverDidClose(_ notification: Notification) {
+        if let monitor = outsideClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            outsideClickMonitor = nil
+        }
         if hudWindow?.isVisible != true {
             vm.isPanelVisible = false
         }

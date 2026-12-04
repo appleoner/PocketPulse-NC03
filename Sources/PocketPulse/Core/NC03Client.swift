@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import Darwin
 
 public indirect enum MGDBValue: Decodable, Sendable {
     case string(String)
@@ -86,6 +87,7 @@ public indirect enum MGDBValue: Decodable, Sendable {
 
 public actor NC03Client {
     private let baseURL: URL
+    private let gatewayHost: String
     private let loginKey = "0123456789"
     private let pollSession: URLSession
     private let controlSession: URLSession
@@ -95,6 +97,7 @@ public actor NC03Client {
     private var cachedLocalIP: String?
     private var lastPassword: String?
     private var lastControlConfigData: [String: MGDBValue] = [:]
+    private var lastDeviceInfoData: [String: MGDBValue] = [:]
 
     private let baseCoreKeys: [String] = [
         // IMPORTANT: NC03_8.00.46 only returns `device_uptime` when it is at index 0 of `keys`!
@@ -151,7 +154,10 @@ public actor NC03Client {
         "a_e_data_used", "a_e_data_used_r",
         "st_c_day_data_used", "st_c_day_data_used_r",
         "st_c_data_used", "st_c_data_used_r",
-        "statistics_rx_bytes", "statistics_tx_bytes", "statistics_total_bytes"
+        "statistics_rx_bytes", "statistics_tx_bytes", "statistics_total_bytes",
+        // Live Battery & Carrier Aggregation Probes
+        "device_battery_temperature", "device_battery_voltage", "device_battery_current",
+        "mnet_ca_status"
     ]
 
     private let controlConfigKeys: [String] = [
@@ -163,10 +169,23 @@ public actor NC03Client {
         "wifi_txpower_value_0", "wifi_total_switch",
         "wifi_ap_isolate_0", "rt_wifi_pri_switch",
         "dialup_dataswitch", "dialup_roamswitch",
-        "mnet_acqorder_list", "mnet_band_lock_list", "mnet_band_lock_type"
+        "mnet_acqorder_list", "mnet_band_lock_list", "mnet_band_lock_type",
+        "wifi_5g_sub_freq", "wifi_security_0", "wifi_country", "wifi_dfs_state",
+        "device_cradle_status"
+    ]
+
+    private let deviceInfoKeys: [String] = [
+        "device_manufacturer", "device_hardware_version",
+        "device_modem_inter_version", "device_ap_version",
+        "device_imei", "device_sn", "ftm_device_mac", "ftm_wan_mac_0",
+        "mnet_sim_msisdn", "device_battery_capacity", "mnet_sim_imsi", "mnet_sim_spn",
+        "esim_eid", "esim_profile_default",
+        "esim_profile_1", "esim_profile_2", "esim_profile_3", "esim_profile_4",
+        "esim_profile_5", "esim_profile_6", "esim_profile_7", "esim_profile_8"
     ]
 
     public init(gatewayHost: String = "192.168.0.1") {
+        self.gatewayHost = gatewayHost
         self.baseURL = URL(string: "http://\(gatewayHost)")!
 
         // CRITICAL FIX: Bypass macOS System HTTP/SOCKS VPN Proxies (Clash/Surge/DMIT) for 192.168.0.1!
@@ -195,21 +214,17 @@ public actor NC03Client {
         return mac.map { String(format: "%02x", $0) }.joined()
     }
 
-    private func captureCookies(from http: HTTPURLResponse) {
-        for (k, v) in http.allHeaderFields {
-            if String(describing: k).lowercased() == "set-cookie" {
-                let raw = String(describing: v)
-                // Handle multiple cookies or single Set-Cookie: -webs-session-=::webs.session::...; path=/
-                let segments = raw.components(separatedBy: CharacterSet(charactersIn: ",\n"))
-                for seg in segments {
-                    if let firstPart = seg.split(separator: ";").first {
-                        let kv = firstPart.split(separator: "=", maxSplits: 1)
-                        if kv.count == 2 {
-                            let name = kv[0].trimmingCharacters(in: .whitespaces)
-                            let val = kv[1].trimmingCharacters(in: .whitespaces)
-                            if !name.isEmpty && !name.lowercased().hasPrefix("path") && !name.lowercased().hasPrefix("expires") {
-                                cookiesByName[name] = val
-                            }
+    private func captureCookies(fromHeaderPairs headers: [(String, String)]) {
+        for (k, v) in headers where k.lowercased() == "set-cookie" {
+            let segments = v.components(separatedBy: CharacterSet(charactersIn: ",\n"))
+            for seg in segments {
+                if let firstPart = seg.split(separator: ";").first {
+                    let kv = firstPart.split(separator: "=", maxSplits: 1)
+                    if kv.count == 2 {
+                        let name = kv[0].trimmingCharacters(in: .whitespaces)
+                        let val = kv[1].trimmingCharacters(in: .whitespaces)
+                        if !name.isEmpty && !name.lowercased().hasPrefix("path") && !name.lowercased().hasPrefix("expires") {
+                            cookiesByName[name] = val
                         }
                     }
                 }
@@ -222,43 +237,258 @@ public actor NC03Client {
         return cookiesByName.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
     }
 
-    private func fetchRawText(path: String) async throws -> String {
-        let clean = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        let url = baseURL.appendingPathComponent(clean)
-        var req = URLRequest(url: url)
-        req.httpMethod = "GET"
-        req.setValue("http://192.168.0.1/html/settings.html", forHTTPHeaderField: "Referer")
-        if let cookie = cookieHeaderValue {
-            req.setValue(cookie, forHTTPHeaderField: "Cookie")
+    /// Direct BSD socket HTTP/1.1 client bound via IP_BOUND_IF to bypass Shadowrocket/Clash TUN (`utun*`)
+    /// and send `Connection: close` so GoAhead never stalls on keep-alive sockets (eliminates HTTP 408).
+    private nonisolated func performDirectHTTP(
+        method: String,
+        path: String,
+        headers: [(String, String)],
+        body: Data?,
+        timeoutSec: Double
+    ) async throws -> (statusCode: Int, headers: [(String, String)], body: Data) {
+        let host = self.gatewayHost
+        let cleanPath = path.hasPrefix("/") ? path : "/\(path)"
+
+        return try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+                guard fd >= 0 else {
+                    continuation.resume(throwing: NSError(domain: "NC03Socket", code: Int(errno), userInfo: [NSLocalizedDescriptionKey: "创建 Socket 失败"]))
+                    return
+                }
+                defer { Darwin.close(fd) }
+
+                if let ifName = SystemTelemetry.findSubnetInterfaceName(prefix: "192.168.0.") {
+                    var ifIndex = if_nametoindex(ifName)
+                    if ifIndex > 0 {
+                        _ = setsockopt(fd, IPPROTO_IP, IP_BOUND_IF, &ifIndex, socklen_t(MemoryLayout<UInt32>.size))
+                    }
+                }
+
+                let flags = fcntl(fd, F_GETFL, 0)
+                _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+
+                var addr = sockaddr_in()
+                addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+                addr.sin_family = sa_family_t(AF_INET)
+                addr.sin_port = UInt16(80).bigEndian
+                guard inet_pton(AF_INET, host, &addr.sin_addr) == 1 else {
+                    continuation.resume(throwing: NSError(domain: "NC03Socket", code: -1, userInfo: [NSLocalizedDescriptionKey: "无效网关地址 \(host)"]))
+                    return
+                }
+
+                let deadline = ProcessInfo.processInfo.systemUptime + timeoutSec
+                let connRes = withUnsafePointer(to: &addr) {
+                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                        Darwin.connect(fd, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    }
+                }
+                if connRes != 0 {
+                    if errno != EINPROGRESS {
+                        let msg = String(cString: strerror(errno))
+                        continuation.resume(throwing: NSError(domain: "NC03Socket", code: Int(errno), userInfo: [NSLocalizedDescriptionKey: msg]))
+                        return
+                    }
+                    let remMs = Int32(max(100, (deadline - ProcessInfo.processInfo.systemUptime) * 1000.0))
+                    var pfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+                    let pr = Darwin.poll(&pfd, 1, remMs)
+                    if pr == 0 {
+                        continuation.resume(throwing: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: "连接 192.168.0.1 超时"]))
+                        return
+                    }
+                    if pr < 0 {
+                        let msg = String(cString: strerror(errno))
+                        continuation.resume(throwing: NSError(domain: "NC03Socket", code: Int(errno), userInfo: [NSLocalizedDescriptionKey: msg]))
+                        return
+                    }
+                    var soErr: Int32 = 0
+                    var len = socklen_t(MemoryLayout<Int32>.size)
+                    if getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &len) != 0 || soErr != 0 {
+                        let code = soErr != 0 ? Int(soErr) : Int(errno)
+                        let msg = String(cString: strerror(Int32(code)))
+                        continuation.resume(throwing: NSError(domain: "NC03Socket", code: code, userInfo: [NSLocalizedDescriptionKey: msg]))
+                        return
+                    }
+                }
+
+                var reqStr = "\(method) \(cleanPath) HTTP/1.1\r\n"
+                reqStr += "Host: \(host)\r\n"
+                reqStr += "Connection: close\r\n"
+                for (k, v) in headers {
+                    reqStr += "\(k): \(v)\r\n"
+                }
+                if let body {
+                    reqStr += "Content-Length: \(body.count)\r\n"
+                }
+                reqStr += "\r\n"
+
+                var outgoing = Data(reqStr.utf8)
+                if let body { outgoing.append(body) }
+
+                // Write all request bytes
+                var sent = 0
+                let totalToSend = outgoing.count
+                while sent < totalToSend {
+                    let remSec = deadline - ProcessInfo.processInfo.systemUptime
+                    if remSec <= 0 {
+                        continuation.resume(throwing: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: "发送请求超时"]))
+                        return
+                    }
+                    let n = outgoing.withUnsafeBytes { rawBuf -> Int in
+                        guard let base = rawBuf.baseAddress else { return -1 }
+                        return Darwin.send(fd, base.advanced(by: sent), totalToSend - sent, 0)
+                    }
+                    if n > 0 {
+                        sent += n
+                    } else if n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) {
+                        var wpfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+                        _ = Darwin.poll(&wpfd, 1, Int32(max(50, remSec * 1000.0)))
+                    } else {
+                        let msg = String(cString: strerror(errno))
+                        continuation.resume(throwing: NSError(domain: "NC03Socket", code: Int(errno), userInfo: [NSLocalizedDescriptionKey: msg]))
+                        return
+                    }
+                }
+
+                // Read HTTP response
+                var rawResponse = Data()
+                var headerEndOffset: Int? = nil
+                var expectedContentLength: Int? = nil
+                var isChunked = false
+                var buffer = [UInt8](repeating: 0, count: 8192)
+                let sep = Data("\r\n\r\n".utf8)
+
+                readLoop: while true {
+                    let remSec = deadline - ProcessInfo.processInfo.systemUptime
+                    if remSec <= 0 {
+                        continuation.resume(throwing: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: "等待响应超时"]))
+                        return
+                    }
+                    var rpfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+                    let pr = Darwin.poll(&rpfd, 1, Int32(max(50, remSec * 1000.0)))
+                    if pr == 0 {
+                        continuation.resume(throwing: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: "等待响应超时"]))
+                        return
+                    }
+                    if pr < 0 {
+                        if errno == EINTR { continue }
+                        let msg = String(cString: strerror(errno))
+                        continuation.resume(throwing: NSError(domain: "NC03Socket", code: Int(errno), userInfo: [NSLocalizedDescriptionKey: msg]))
+                        return
+                    }
+
+                    let r = Darwin.recv(fd, &buffer, buffer.count, 0)
+                    if r > 0 {
+                        rawResponse.append(buffer, count: r)
+                        if headerEndOffset == nil, let range = rawResponse.range(of: sep) {
+                            headerEndOffset = range.upperBound
+                            let headerStr = String(data: rawResponse.subdata(in: 0..<range.lowerBound), encoding: .utf8) ?? ""
+                            for line in headerStr.components(separatedBy: "\r\n").dropFirst() {
+                                let parts = line.split(separator: ":", maxSplits: 1)
+                                if parts.count == 2 {
+                                    let k = parts[0].trimmingCharacters(in: .whitespaces).lowercased()
+                                    let v = parts[1].trimmingCharacters(in: .whitespaces)
+                                    if k == "content-length", let len = Int(v) {
+                                        expectedContentLength = len
+                                    } else if k == "transfer-encoding", v.lowercased().contains("chunked") {
+                                        isChunked = true
+                                    }
+                                }
+                            }
+                        }
+                        if let hEnd = headerEndOffset {
+                            if let exp = expectedContentLength, (rawResponse.count - hEnd) >= exp {
+                                break readLoop
+                            }
+                            if isChunked, rawResponse.subdata(in: hEnd..<rawResponse.count).range(of: Data("0\r\n\r\n".utf8)) != nil {
+                                break readLoop
+                            }
+                        }
+                    } else if r == 0 {
+                        break readLoop
+                    } else {
+                        if errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR {
+                            continue
+                        }
+                        break readLoop
+                    }
+                }
+
+                guard let hEnd = headerEndOffset else {
+                    continuation.resume(throwing: NSError(domain: "NC03HTTP", code: -1, userInfo: [NSLocalizedDescriptionKey: "无效 HTTP 响应"]))
+                    return
+                }
+
+                let headerStr = String(data: rawResponse.subdata(in: 0..<(hEnd - 4)), encoding: .utf8) ?? ""
+                let lines = headerStr.components(separatedBy: "\r\n")
+                let statusLine = lines.first ?? ""
+                let statusCode = statusLine.split(separator: " ").dropFirst().first.flatMap { Int($0) } ?? 0
+                var parsedHeaders: [(String, String)] = []
+                for line in lines.dropFirst() {
+                    let parts = line.split(separator: ":", maxSplits: 1)
+                    if parts.count == 2 {
+                        parsedHeaders.append((
+                            parts[0].trimmingCharacters(in: .whitespaces),
+                            parts[1].trimmingCharacters(in: .whitespaces)
+                        ))
+                    }
+                }
+
+                var bodyData = rawResponse.subdata(in: hEnd..<rawResponse.count)
+                if let exp = expectedContentLength, bodyData.count > exp {
+                    bodyData = bodyData.subdata(in: 0..<exp)
+                } else if isChunked {
+                    bodyData = Self.decodeChunkedHTTPBody(bodyData)
+                }
+
+                continuation.resume(returning: (statusCode, parsedHeaders, bodyData))
+            }
         }
-        let (data, resp) = try await pollSession.data(for: req)
-        if let http = resp as? HTTPURLResponse {
-            captureCookies(from: http)
+    }
+
+    private static func decodeChunkedHTTPBody(_ data: Data) -> Data {
+        var result = Data()
+        var idx = 0
+        let bytes = [UInt8](data)
+        while idx < bytes.count {
+            var lineEnd = idx
+            while lineEnd + 1 < bytes.count && !(bytes[lineEnd] == 13 && bytes[lineEnd + 1] == 10) {
+                lineEnd += 1
+            }
+            guard lineEnd + 1 < bytes.count else { break }
+            let sizeStr = String(bytes: bytes[idx..<lineEnd], encoding: .ascii)?
+                .split(separator: ";").first?
+                .trimmingCharacters(in: .whitespaces) ?? ""
+            guard let chunkSize = Int(sizeStr, radix: 16), chunkSize > 0 else { break }
+            let dataStart = lineEnd + 2
+            let dataEnd = min(bytes.count, dataStart + chunkSize)
+            result.append(contentsOf: bytes[dataStart..<dataEnd])
+            idx = dataEnd + 2
         }
-        return String(data: data, encoding: .utf8) ?? ""
+        return result
     }
 
     private func postJSON(path: String, bodyObj: Any, isWrite: Bool = false) async throws -> ([String: MGDBValue], Int, String) {
-        let clean = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        let url = baseURL.appendingPathComponent(clean)
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json; charset=UTF-8", forHTTPHeaderField: "Content-Type")
-        req.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
-        req.setValue("http://192.168.0.1/html/settings.html", forHTTPHeaderField: "Referer")
-        req.setValue("http://192.168.0.1", forHTTPHeaderField: "Origin")
-        req.setValue("PocketPulse/1.3 (macOS)", forHTTPHeaderField: "User-Agent")
+        var headers: [(String, String)] = [
+            ("Content-Type", "application/json; charset=UTF-8"),
+            ("X-Requested-With", "XMLHttpRequest"),
+            ("Referer", "http://192.168.0.1/html/settings.html"),
+            ("Origin", "http://192.168.0.1"),
+            ("User-Agent", "PocketPulse/1.4 (macOS)")
+        ]
         if let cookie = cookieHeaderValue {
-            req.setValue(cookie, forHTTPHeaderField: "Cookie")
+            headers.append(("Cookie", cookie))
         }
-        req.httpBody = try JSONSerialization.data(withJSONObject: bodyObj, options: [])
+        let bodyData = try JSONSerialization.data(withJSONObject: bodyObj, options: [])
+        let (statusCode, respHeaders, data) = try await performDirectHTTP(
+            method: "POST",
+            path: path,
+            headers: headers,
+            body: bodyData,
+            timeoutSec: isWrite ? 15.0 : 4.5
+        )
+        captureCookies(fromHeaderPairs: respHeaders)
 
-        let activeSession = isWrite ? controlSession : pollSession
-        let (data, resp) = try await activeSession.data(for: req)
-        let statusCode = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        if let http = resp as? HTTPURLResponse {
-            captureCookies(from: http)
-        }
         let rawText = String(data: data, encoding: .utf8) ?? ""
         guard (200...299).contains(statusCode) else {
             throw NSError(domain: "NC03HTTP", code: statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(statusCode)"])
@@ -270,18 +500,23 @@ public actor NC03Client {
         return (decoded, statusCode, rawText)
     }
 
-    /// Executes a write action on `controlSession` (15s timeout), automatically re-logging in once on session expiry
+    /// Executes a write action with 15s timeout, automatically retrying once on HTTP 408 or expired session
     private func postWriteJSON(path: String, bodyObj: Any) async throws -> [String: MGDBValue] {
-        do {
-            let (res, _, _) = try await postJSON(path: path, bodyObj: bodyObj, isWrite: true)
-            return res
-        } catch let err as NSError where err.domain == "NC03SessionRedirect" || err.code == 401 {
-            if let pwd = lastPassword, !pwd.isEmpty, (try? await login(password: pwd)) == true {
-                let (retryRes, _, _) = try await postJSON(path: path, bodyObj: bodyObj, isWrite: true)
-                return retryRes
+        for attempt in 0..<2 {
+            do {
+                let (res, _, _) = try await postJSON(path: path, bodyObj: bodyObj, isWrite: true)
+                return res
+            } catch let err as NSError where err.code == 408 && attempt == 0 {
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                continue
+            } catch let err as NSError where (err.domain == "NC03SessionRedirect" || err.code == 401) && attempt == 0 {
+                if let pwd = lastPassword, !pwd.isEmpty, (try? await login(password: pwd)) == true {
+                    continue
+                }
+                throw err
             }
-            throw err
         }
+        throw NSError(domain: "NC03HTTP", code: 408, userInfo: [NSLocalizedDescriptionKey: "HTTP 408"])
     }
 
     public func checkLoginStatus() async throws -> (loggedIn: Bool, localIP: String?, localMAC: String?) {
@@ -375,6 +610,15 @@ public actor NC03Client {
             }
             if !lastControlConfigData.isEmpty {
                 mergedData.merge(lastControlConfigData) { _, new in new }
+            }
+            if includeControlConfig || lastDeviceInfoData.isEmpty {
+                if let (devRes, _, _) = try? await postJSON(path: "action/get_mgdb_params", bodyObj: ["keys": deviceInfoKeys]),
+                   let devData = devRes["data"]?.objectValue {
+                    lastDeviceInfoData = devData
+                }
+            }
+            if !lastDeviceInfoData.isEmpty {
+                mergedData.merge(lastDeviceInfoData) { _, new in new }
             }
         }
 
@@ -480,13 +724,20 @@ public actor NC03Client {
         snap.batterySafeChargeEnabled = (data["device_bat_safe_charge_switch"]?.stringValue?.lowercased() == "enable")
 
         if let chg = data["device_battery_charge_status"]?.stringValue?.lowercased() {
-            snap.isCharging = (chg == "1" || chg == "2" || chg.contains("charg") || chg == "true")
+            snap.isOTGCharging = (chg == "otg_charging")
+            snap.isCharging = (chg == "1" || chg == "2" || chg == "charging" || chg == "true")
         }
 
         // Wi-Fi capability & real per-AP client counts
         snap.supports6G = (data["wifi_if_6g_supported"]?.stringValue?.lowercased() != "not_support_6g")
         snap.wifiWorkStatus = data["wifi_work_status"]?.stringValue?.lowercased() ?? "open"
         snap.wifiWorkBand = data["wifi_work_band"]?.stringValue?.lowercased() ?? ""
+        snap.wifi5GSubFreq = data["wifi_5g_sub_freq"]?.stringValue ?? ""
+        snap.wifiSecurityMode = data["wifi_security_0"]?.stringValue ?? ""
+        snap.wifiCountry = data["wifi_country"]?.stringValue ?? ""
+        snap.wifiDFSState = data["wifi_dfs_state"]?.stringValue ?? ""
+        snap.isCradleConnected = (data["device_cradle_status"]?.stringValue?.lowercased() == "true")
+        snap.carrierAggregationActive = (data["mnet_ca_status"]?.stringValue?.lowercased() == "on")
         snap.clientCount2G = 0
         snap.clientCount5G = 0
         snap.clientCount6G = 0
@@ -530,15 +781,21 @@ public actor NC03Client {
                 if snap.wanIP == "-", !parsed.ip.isEmpty, parsed.ip != "0.0.0.0" {
                     snap.wanIP = parsed.ip
                 }
+                if snap.wanMAC == "-", !parsed.mac.isEmpty { snap.wanMAC = parsed.mac }
+                if snap.wanNetmask == "-", !parsed.netmask.isEmpty { snap.wanNetmask = parsed.netmask }
                 if snap.wanGateway == "-", !parsed.gateway.isEmpty {
                     snap.wanGateway = parsed.gateway
                 }
                 if snap.wanDNS == "-", !parsed.dns1.isEmpty {
                     snap.wanDNS = parsed.dns1
                 }
+                if snap.wanDNS2 == "-", !parsed.dns2.isEmpty { snap.wanDNS2 = parsed.dns2 }
                 if snap.wanIPv6 == "-", !parsed.ipv6.isEmpty, parsed.ipv6 != "::" {
                     snap.wanIPv6 = parsed.ipv6
                 }
+                if snap.wanIPv6DNS1 == "-", !parsed.ipv6dns1.isEmpty { snap.wanIPv6DNS1 = parsed.ipv6dns1 }
+                if snap.wanIPv6DNS2 == "-", !parsed.ipv6dns2.isEmpty { snap.wanIPv6DNS2 = parsed.ipv6dns2 }
+                if snap.wanInterfaceName == "-", !parsed.iface.isEmpty { snap.wanInterfaceName = parsed.iface }
                 if snap.uptimeText == "--", let upSecs = parsed.uptimeSecs, upSecs > 0 {
                     snap.uptimeText = ByteFormatter.formatUptime(String(upSecs))
                 }
@@ -590,27 +847,31 @@ public actor NC03Client {
 
         let is5G = snap.networkTypeBadge.contains("5G")
         if let rawRSRP = data["mnet_nr_rsrp"]?.intValue ?? data["mnet_rsrp"]?.intValue {
-            if rawRSRP < 0 {
-                snap.rsrp = rawRSRP
-            } else if rawRSRP > 0 {
-                snap.rsrp = is5G ? (rawRSRP - 156) : (rawRSRP - 140)
-            }
+            snap.rsrp = convertRSRP(rawRSRP, is5G: is5G)
         }
         if let rawRSRQ = data["mnet_nr_rsrq"]?.doubleValue ?? data["mnet_rsrq"]?.doubleValue {
-            if rawRSRQ < 0 {
-                snap.rsrq = rawRSRQ
-            } else if rawRSRQ > 0 {
-                snap.rsrq = is5G ? ((rawRSRQ - 87.0) * 0.5) : ((rawRSRQ - 39.0) * 0.5)
-            }
+            snap.rsrq = convertRSRQ(rawRSRQ, is5G: is5G)
         }
         snap.sinr = data["mnet_nr_sinr"]?.doubleValue ?? data["mnet_sinr"]?.doubleValue
         snap.cellId = data["mnet_cell_id"]?.stringValue ?? data["mnet_pci"]?.stringValue
 
-        if let t = data["device_temperature"]?.doubleValue ?? data["device_bat_temp"]?.doubleValue ?? data["battery_temperature"]?.doubleValue {
+        if let t = data["device_battery_temperature"]?.doubleValue
+            ?? data["device_temperature"]?.doubleValue
+            ?? data["device_bat_temp"]?.doubleValue
+            ?? data["battery_temperature"]?.doubleValue {
             let scaled = t > 150 ? (t / 10.0) : t
             if (0.0...120.0).contains(scaled) {
                 snap.temperatureC = scaled
             }
+        }
+        if let mv = data["device_battery_voltage"]?.intValue, mv > 0 {
+            snap.batteryVoltageMv = mv
+        }
+        if let ma = data["device_battery_current"]?.intValue {
+            snap.batteryCurrentMa = ma
+        }
+        if let cap = data["device_battery_capacity"]?.intValue, cap > 0 {
+            snap.batteryCapacityMah = cap
         }
 
         // Router 1-Day & 1-Month Total Statistics Extraction + Lifetime Odometer
@@ -675,6 +936,33 @@ public actor NC03Client {
         }
         snap.mobileDataEnabled = (data["dialup_dataswitch"]?.stringValue?.lowercased() != "off")
         snap.dataRoamingEnabled = (data["dialup_roamswitch"]?.stringValue?.lowercased() == "on")
+
+        // Device Hardware Fingerprint & eSIM (Feature 4)
+        snap.manufacturer = data["device_manufacturer"]?.stringValue ?? ""
+        snap.hardwareVersion = data["device_hardware_version"]?.stringValue ?? ""
+        snap.modemVersion = data["device_modem_inter_version"]?.stringValue ?? ""
+        snap.apVersion = data["device_ap_version"]?.stringValue ?? ""
+        snap.deviceIMEI = data["device_imei"]?.stringValue ?? ""
+        snap.deviceSN = data["device_sn"]?.stringValue ?? ""
+        let fMac = data["ftm_device_mac"]?.stringValue ?? ""
+        snap.deviceMAC = !fMac.isEmpty ? fMac : (data["ftm_wan_mac_0"]?.stringValue ?? "")
+        snap.simMSISDN = data["mnet_sim_msisdn"]?.stringValue ?? ""
+        snap.simIMSI = data["mnet_sim_imsi"]?.stringValue ?? ""
+        snap.simSPN = data["mnet_sim_spn"]?.stringValue ?? ""
+        snap.esimEID = data["esim_eid"]?.stringValue ?? ""
+        snap.esimDefaultIndex = data["esim_profile_default"]?.stringValue ?? ""
+
+        var eProfiles: [ESIMProfileEntry] = []
+        for idx in 1...8 {
+            if let raw = data["esim_profile_\(idx)"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+                let parts = raw.split(separator: ",", omittingEmptySubsequences: false).map { String($0).trimmingCharacters(in: .whitespaces) }
+                let iccid = parts.count > 1 ? parts[1] : (parts.first ?? raw)
+                let name = parts.count > 2 && !parts[2].isEmpty ? parts[2] : "eSIM Profile \(idx)"
+                let active = (snap.esimDefaultIndex == "\(idx)")
+                eProfiles.append(ESIMProfileEntry(id: idx, iccid: iccid, name: name, isActive: active, raw: raw))
+            }
+        }
+        snap.esimProfiles = eProfiles
     }
 
     private func parseBandListString(_ raw: String) -> (lte: [String], nr5g: [String]) {
@@ -731,7 +1019,18 @@ public actor NC03Client {
     }
 
     private func parseConnInfoCSV(_ raw: String, deviceUptime: Int?) -> (
-        status: String, uptimeSecs: Int?, ip: String, gateway: String, dns1: String, ipv6: String
+        status: String,
+        uptimeSecs: Int?,
+        mac: String,
+        ip: String,
+        netmask: String,
+        gateway: String,
+        dns1: String,
+        dns2: String,
+        ipv6: String,
+        ipv6dns1: String,
+        ipv6dns2: String,
+        iface: String
     )? {
         let parts = raw.split(separator: ",", omittingEmptySubsequences: false).map {
             String($0).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -743,7 +1042,11 @@ public actor NC03Client {
         if status == "connected", let devUp = deviceUptime, let start = startSec, devUp >= start {
             uptimeSecs = devUp - start
         }
-        return (status, uptimeSecs, parts[3], parts[5], parts[6], parts[8])
+        let dns2 = parts.count > 7 ? parts[7] : ""
+        let v6dns1 = parts.count > 9 ? parts[9] : ""
+        let v6dns2 = parts.count > 10 ? parts[10] : ""
+        let iface = parts.count > 11 ? parts[11] : ""
+        return (status, uptimeSecs, parts[2], parts[3], parts[4], parts[5], parts[6], dns2, parts[8], v6dns1, v6dns2, iface)
     }
 
     private func formatBandLabel(_ raw: String, is5G: Bool) -> String {
@@ -1031,20 +1334,22 @@ public actor NC03Client {
     }
 
     public func setLCDTurnOffTime(seconds: String, isEco: Bool) async throws -> Bool {
-        var reqs: [[String: Any]] = [
+        if !isEco {
+            let res = try await postWriteJSON(path: "action/device_set_turnoff_lcd_time", bodyObj: ["device_turnoff_lcd_time": seconds])
+            return (res["retcode"]?.intValue ?? -1) == 0
+        }
+        let reqs: [[String: Any]] = [
             [
                 "action": "/action/device_set_turnoff_lcd_time",
                 "priority": 1,
                 "data": ["device_turnoff_lcd_time": seconds]
-            ]
-        ]
-        if isEco {
-            reqs.append([
+            ],
+            [
                 "action": "/action/lcd_set_eco_display_time_state",
                 "priority": 2,
                 "data": ["lcd_eco_display_time_state": "1"]
-            ])
-        }
+            ]
+        ]
         let res = try await postWriteJSON(path: "goform/schedule_process", bodyObj: ["reqs": reqs])
         return (res["retcode"]?.intValue ?? -1) == 0
     }
@@ -1140,5 +1445,44 @@ public actor NC03Client {
         ]
         let res = try await postWriteJSON(path: "action/router_set_ip_passthrough_params", bodyObj: payload)
         return (res["retcode"]?.intValue ?? -1) == 0
+    }
+
+    private func convertRSRP(_ raw: Int, is5G: Bool) -> Int? {
+        if raw < 0 { return raw }
+        if raw > 0 { return is5G ? (raw - 156) : (raw - 140) }
+        return nil
+    }
+
+    private func convertRSRQ(_ raw: Double, is5G: Bool) -> Double? {
+        if raw < 0 { return raw }
+        if raw > 0 { return is5G ? ((raw - 87.0) * 0.5) : ((raw - 39.0) * 0.5) }
+        return nil
+    }
+
+    public func probeRadioMetrics() async throws -> (
+        sysmode: String,
+        subSysmode: String,
+        sigLevel: Int,
+        rsrp: Int?,
+        rsrq: Double?,
+        sinr: Double?,
+        dialStatus: String
+    ) {
+        let keys = [
+            "mnet_sysmode", "mnet_sub_sysmode", "mnet_sig_level",
+            "mnet_rsrp", "mnet_rsrq", "mnet_sinr", "dialup_dial_status"
+        ]
+        let (res, _, _) = try await postJSON(path: "action/get_mgdb_params", bodyObj: ["keys": keys])
+        let data = res["data"]?.objectValue ?? [:]
+        let sysmode = data["mnet_sysmode"]?.stringValue ?? ""
+        let subSysmode = data["mnet_sub_sysmode"]?.stringValue ?? ""
+        let sigLevel = parseSignalLevel(data["mnet_sig_level"])
+        let lowerSys = sysmode.lowercased()
+        let is5G = lowerSys.contains("nr") || lowerSys.contains("5g")
+        let rsrp = data["mnet_rsrp"]?.intValue.flatMap { convertRSRP($0, is5G: is5G) }
+        let rsrq = data["mnet_rsrq"]?.doubleValue.flatMap { convertRSRQ($0, is5G: is5G) }
+        let sinr = data["mnet_sinr"]?.doubleValue
+        let dialStatus = data["dialup_dial_status"]?.stringValue ?? ""
+        return (sysmode, subSysmode, sigLevel, rsrp, rsrq, sinr, dialStatus)
     }
 }

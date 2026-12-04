@@ -173,6 +173,8 @@ public struct GlisseSegmentedControl<Item: Hashable & Identifiable>: View {
                     Text(titleProvider(item))
                         .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
                         .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6.5)
                         .padding(.horizontal, 6)
@@ -297,6 +299,7 @@ public struct GlisseOptionStrip<Value: Hashable>: View {
                         .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
                         .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4.5)
                         .contentShape(Capsule())
@@ -365,6 +368,8 @@ public struct GlissePillButton: View {
                 }
                 Text(title)
                     .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
@@ -487,6 +492,8 @@ public struct GlisseChoiceChip: View {
         Button(action: action) {
             Text(label)
                 .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                .lineLimit(1)
+                .minimumScaleFactor(0.78)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
                 .foregroundStyle(isSelected ? tint : Color.primary)
