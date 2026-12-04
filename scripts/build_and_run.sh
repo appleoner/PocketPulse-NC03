@@ -9,8 +9,9 @@ ICONSET_DIR="$PROJECT_DIR/.build/AppIcon.iconset"
 echo "🛑 清理旧版本进程..."
 pkill -9 -x PocketPulse 2>/dev/null || true
 
-echo "🚀 [1/4] 正在编译 PocketPulse v1.2 (Swift Release 原生二进制)..."
-swift build -c release
+echo "🚀 [1/4] 正在编译 PocketPulse v1.6.0 (Universal arm64 + x86_64)..."
+BIN_PATH="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
+swift build -c release --arch arm64 --arch x86_64
 
 echo "🎨 [2/4] 正在生成 macOS 高清毛玻璃程序坞图标 (AppIcon.icns)..."
 rm -rf "$ICONSET_DIR"
@@ -23,7 +24,7 @@ mkdir -p "$APP_BUNDLE/Contents/Resources"
 iconutil -c icns "$ICONSET_DIR" -o "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 
 echo "📦 [3/4] 正在封装并本地签名 PocketPulse.app..."
-cp ".build/release/PocketPulse" "$APP_BUNDLE/Contents/MacOS/PocketPulse"
+cp "$BIN_PATH/PocketPulse" "$APP_BUNDLE/Contents/MacOS/PocketPulse"
 chmod +x "$APP_BUNDLE/Contents/MacOS/PocketPulse"
 
 cat > "$APP_BUNDLE/Contents/Info.plist" << 'PLIST'
@@ -44,7 +45,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << 'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.5.1</string>
+    <string>1.6.0</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
@@ -73,5 +74,5 @@ if [[ -n "${NC03_PASSWORD:-}" ]]; then
     chmod 600 "$SUPPORT_DIR/.nc03_auth_token"
 fi
 
-echo "✨ [4/4] 启动 PocketPulse v1.2！"
+echo "✨ [4/4] 启动 PocketPulse v1.6.0！"
 open -n "$APP_BUNDLE"

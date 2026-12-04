@@ -7,7 +7,7 @@
   <p>原生支持 <strong>macOS 14+</strong>（含 macOS 26 / 27 液态玻璃效果）与 <strong>NC03_8.00.46</strong> 固件，支持 USB-C 直连与 Wi-Fi 双接入。</p>
   <p><strong>简体中文</strong> · <a href="./README_EN.md">English Documentation</a> · <a href="https://github.com/appleoner/PocketPulse-NC03/issues">提交 Issue 反馈</a> · <a href="https://github.com/appleoner/PocketPulse-NC03/pulls">发起 PR / MR 贡献</a></p>
   <p>
-    <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Version" src="https://img.shields.io/badge/Version-v1.5.1-0EA5E9?style=flat-square"></a>
+    <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Version" src="https://img.shields.io/badge/Version-v1.6.0-0EA5E9?style=flat-square"></a>
     <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Platform" src="https://img.shields.io/badge/macOS-14%2B%20(Sonoma%20%2F%20Sequoia%20%2F%2026%2B)-111827?style=flat-square&logo=apple"></a>
     <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Swift" src="https://img.shields.io/badge/Swift-6%20%2F%20SwiftUI-F05138?style=flat-square&logo=swift&logoColor=white"></a>
     <a href="https://github.com/appleoner/PocketPulse-NC03/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/appleoner/PocketPulse-NC03?style=flat-square&color=F59E0B&label=Stars"></a>
@@ -37,22 +37,51 @@
   - 实时监视 **CPU 负载、内存占用、活跃进程数、电池温度、电池电压 (`3.99V`)、容量 (`4700mAh`) 与 CA 载波聚合状态**；
   - 支持 **一键断网重拨（换公网 IP）**、电池寿命保护开关、插电自启、熄屏/休眠策略、Wi-Fi 发射功率调节、IP 透传（桥接模式）、USB 3.0/2.0 模式；
   - 针对开启 ECO 省电导致热点关停失联的问题，提供**免恢复出厂一键强制救回 5GHz Wi-Fi**。
-- **Glisse Liquid Glass 界面与 2x 脱敏晒图**：原生菜单栏自适应三档密度（紧凑 / 双行 / 实时折线）、失焦自动收起、IP 隐私打码切换与 2x 高清晒图卡片一键导出剪贴板，内置全部 MGDB 探针字段检索器。
+- **Glisse Liquid Glass 界面与中/英双语**：原生菜单栏自适应三档密度（紧凑 / 双行 / 实时折线）、设置页支持**简体中文 / English / 跟随系统**实时切换、失焦自动收起、IP 隐私打码切换与 2x 高清晒图卡片一键导出剪贴板，内置全部 MGDB 探针字段检索器。
 
 ---
 
 ## 界面预览
 
+### 主看板 & 5G 锁频扫优
+
 <div align="center">
   <table>
     <tr>
       <td align="center" width="50%">
-        <img src="./docs/preview_dashboard.jpg" alt="PocketPulse 主看板" width="360">
+        <img src="./docs/zh_dashboard.png" alt="PocketPulse 主看板" width="340">
         <br><sub><b>主看板：整机实时波形 · 流量热力晶格 · 双跳延迟 · 射频与硬件探针</b></sub>
       </td>
       <td align="center" width="50%">
-        <img src="./docs/preview_bandlock.jpg" alt="5G 锁频与周边寻优" width="360">
+        <img src="./docs/zh_control_radio.png" alt="5G 锁频与周边寻优" width="420">
         <br><sub><b>硬件控制中心：隐藏 5G/4G 锁频 · 最优频段扫描 · 三档制式</b></sub>
+      </td>
+    </tr>
+  </table>
+</div>
+
+### 硬件控制中心 & 配置中心全览
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center" width="50%">
+        <img src="./docs/zh_control_power.png" alt="电源与屏幕控制" width="400">
+        <br><sub><b>电源 / 屏幕：电池寿命保护 · 插电自启 · ECO / 休眠 / 熄屏策略</b></sub>
+      </td>
+      <td align="center" width="50%">
+        <img src="./docs/zh_control_link.png" alt="Wi-Fi / USB / 桥接控制" width="400">
+        <br><sub><b>Wi-Fi / USB / 桥接：发射功率 · 一键救回 Wi-Fi · USB 3.0 · IP 透传</b></sub>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" width="50%">
+        <img src="./docs/zh_control_system.png" alt="硬件监视与系统重拨" width="400">
+        <br><sub><b>硬件 / 重拨 / 系统：CPU / RAM / 温压 / CA · 一键重拨换 IP · 设备指纹</b></sub>
+      </td>
+      <td align="center" width="50%">
+        <img src="./docs/zh_settings.png" alt="PocketPulse 配置中心" width="380">
+        <br><sub><b>配置中心：中/英双语实时切换 · 状态栏三档密度 · 本地 0600 安全凭据</b></sub>
       </td>
     </tr>
   </table>
@@ -62,21 +91,32 @@
 
 ## 快速开始
 
-### 环境要求
+### 方式一：直接下载 DMG 安装包（推荐 · 免 Xcode 编译）
 
-- **系统**：macOS 14.0 Sonoma 及以上（推荐 macOS 26 / 27 以体验完整原生态液态玻璃效果）
-- **工具链**：Xcode Command Line Tools（内置 `swift` 6.x 与 `iconutil`）
-- **硬件**：HYBRID Wi-Fi 5G NC03（已在固件 `NC03_8.00.46` 上实机全功能验证）
+> 已提供 **Apple Silicon (M 系列) + Intel 通用双架构（Universal Binary）** `.dmg` 安装包，无需安装 Xcode 即可直接运行：
 
-### 一键编译与启动
+1. 前往 **[GitHub Releases 页面](https://github.com/appleoner/PocketPulse-NC03/releases/latest)** 下载最新的 `PocketPulse-NC03-v1.6.0.dmg`；
+2. 双击打开 `.dmg`，将 **`PocketPulse.app`** 拖入右侧 **`Applications`** 文件夹；
+3. 首次打开若遇到 macOS「无法验证开发者 / 已损坏」提示（因为开源版使用本地 Ad-hoc 签名未购买 Apple 开发者公证），在终端执行一行命令放行即可：
+   ```bash
+   xattr -cr /Applications/PocketPulse.app
+   ```
+4. 启动后点击底部「**设置**」输入你的 `192.168.0.1` 路由器后台密码即可。
+
+### 方式二：源码编译与启动（适合开发者）
+
+- **环境要求**：macOS 14.0 Sonoma 及以上（推荐 macOS 26 / 27 体验完整液态玻璃效果）+ Xcode Command Line Tools（`swift` & `iconutil`）+ HYBRID Wi-Fi 5G NC03（固件 `NC03_8.00.46`）
 
 ```bash
 git clone https://github.com/appleoner/PocketPulse-NC03.git
 cd PocketPulse-NC03
-chmod +x scripts/build_and_run.sh
+chmod +x scripts/build_and_run.sh scripts/build_dmg.sh
 
-# 传入管理后台密码编译并安装到 dist/PocketPulse.app 后自动启动
+# 传入管理后台密码编译通用二进制、安装 dist/PocketPulse.app 并启动
 NC03_PASSWORD='你的路由器后台密码' ./scripts/build_and_run.sh
+
+# （可选）打包 Universal .dmg 安装镜像
+./scripts/build_dmg.sh
 ```
 
 > 密码仅以 `0600` 权限保存在本地 `~/Library/Application Support/PocketPulse/.nc03_auth_token`，不会上传至任何第三方服务；若不通过环境变量传入，也可以在启动后点击底部「设置」再输入保存。
@@ -102,13 +142,13 @@ App 内部网络层 [NC03Client.swift](./Sources/PocketPulse/Core/NC03Client.swi
 
 ## 开源共建 / Contributing
 
-**本项目采用 MIT 协议完全开源，非常欢迎大家参与共建！** 无论你是 NC03 用户、其他 5G 随身 Wi-Fi 玩家还是 Swift / macOS 开发者，都欢迎通过以下方式参与：
+**本项目采用 MIT 协议完全开源，目前由我个人独立开发与维护，非常欢迎大家一起参与优化！** 无论你是 NC03 用户、其他 5G 随身 Wi-Fi 玩家还是 Swift / macOS 开发者，都欢迎通过以下方式参与：
 
-- **提交 Issue**：遇到任何 Bug、界面排版问题、代理兼容异常或有新功能想法（例如适配更多 Meig / 高通随身 Wi-Fi 型号），欢迎随时在 **[Issues 页面](https://github.com/appleoner/PocketPulse-NC03/issues)** 提交反馈（尽量附带固件版本与脱敏后的「底层探针」关键字段，定位最快）。
+- **提交 Issue**：遇到任何 Bug、界面排版问题、代理兼容异常或有新功能想法（例如适配更多 Meig / 高通随身 Wi-Fi 型号），欢迎随时在 **[Issues 页面](https://github.com/appleoner/PocketPulse-NC03/issues)** 提交反馈（尽量附带固件版本与脱敏后的「底层探针」关键字段，我看到后会优先排查）。
 - **发起 Pull Request / Merge Request (PR / MR)**：
   1. `Fork` 本仓库并基于 `main` 创建特性分支（如 `feat/xxx` 或 `fix/xxx`）；
   2. 本地运行 `./scripts/build_and_run.sh` 确认 Swift Release 构建与实机运行正常；
-  3. 提交清晰说明改动动机与验证过程的 PR，我们非常乐意合入（Merge）你的代码优化与新机型适配！
+  3. 提交清晰说明改动动机与验证过程的 PR，我会尽快 Review 并合入（Merge）你的代码优化与新机型适配！
 
 ---
 

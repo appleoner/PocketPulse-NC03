@@ -44,7 +44,7 @@ public struct ShowcasePosterView: View {
                             .font(.system(size: 16, weight: .bold, design: .rounded))
                             .foregroundStyle(Color.white)
                         let bandSuffix = snapshot.band.map { " · \($0)" } ?? ""
-                        Text("\(snapshot.simSlotBadge) · \(snapshot.networkTypeBadge)\(bandSuffix) · \(medium.rawValue)")
+                        Text("\(snapshot.localizedSimSlotBadge) · \(snapshot.networkTypeBadge)\(bandSuffix) · \(medium.displayTitle)")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(Color.cyan)
                     }
@@ -68,35 +68,35 @@ public struct ShowcasePosterView: View {
 
                 HStack(spacing: 16) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("实时下行速率")
+                        Text(L10n.t("实时下行速率", "Download Speed"))
                             .font(.system(size: 10))
                             .foregroundStyle(Color.white.opacity(0.65))
                         Text(ByteFormatter.speedString(downloadBps))
                             .font(.system(size: 24, weight: .bold, design: .rounded))
                             .foregroundStyle(Color.white)
-                        Text("峰值 \(ByteFormatter.mbpsString(peakDownloadBps))")
+                        Text(L10n.t("峰值 \(ByteFormatter.mbpsString(peakDownloadBps))", "Peak \(ByteFormatter.mbpsString(peakDownloadBps))"))
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(Color.cyan)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text("实时上行速率")
+                        Text(L10n.t("实时上行速率", "Upload Speed"))
                             .font(.system(size: 10))
                             .foregroundStyle(Color.white.opacity(0.65))
                         Text(ByteFormatter.speedString(uploadBps))
                             .font(.system(size: 20, weight: .semibold, design: .rounded))
                             .foregroundStyle(Color.white.opacity(0.92))
-                        Text("实时流量与射频看板")
+                        Text(L10n.t("实时流量与射频看板", "Live RF & Usage Telemetry"))
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(Color.mint)
                     }
                 }
 
                 HStack(spacing: 10) {
-                    statPill(title: "1天流量", value: ByteFormatter.volumeString(dayBytes))
-                    statPill(title: "1个月总流量", value: ByteFormatter.volumeString(monthBytes))
+                    statPill(title: L10n.t("1天流量", "Today"), value: ByteFormatter.volumeString(dayBytes))
+                    statPill(title: L10n.t("1个月总流量", "This Month"), value: ByteFormatter.volumeString(monthBytes))
                     statPill(
-                        title: "双跳延迟",
+                        title: L10n.t("双跳延迟", "Dual-Hop Ping"),
                         value: "\(lanLatencyMs.map { String(format: "%.1fms", $0) } ?? "-") / \(wanLatencyMs.map { String(format: "%.0fms", $0) } ?? "-")"
                     )
                 }
@@ -107,13 +107,13 @@ public struct ShowcasePosterView: View {
                     let denom = max(1.0, Double(rx + tx))
                     let rxPct = Int((Double(rx) / denom * 100.0).rounded())
                     let txPct = max(0, 100 - rxPct)
-                    Text("生涯总吞吐 \(ByteFormatter.volumeString(lifetime)) · ↓\(rxPct)% / ↑\(txPct)%")
+                    Text("\(L10n.t("生涯总吞吐", "Lifetime Traffic")) \(ByteFormatter.volumeString(lifetime)) · ↓\(rxPct)% / ↑\(txPct)%")
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
                         .foregroundStyle(Color.cyan.opacity(0.88))
                 }
 
                 HStack {
-                    Text("\(publicIP.flagEmoji) 出口 IP: \(ByteFormatter.maskedIP(publicIP.ip))")
+                    Text("\(publicIP.flagEmoji) \(L10n.t("出口 IP", "Exit IP")): \(ByteFormatter.maskedIP(publicIP.ip))")
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(Color.white.opacity(0.78))
                     Spacer()

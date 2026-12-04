@@ -98,6 +98,18 @@ public enum PhysicalLinkMedium: String, Sendable {
     case cradleLAN  = "Cradle 千兆底座"
     case lanConnected = "已连接 NC03"
     case standby    = "未连接"
+
+    public var displayTitle: String {
+        switch self {
+        case .wifi7_6GHz:   return "Wi-Fi 7 · 6GHz"
+        case .wifi_5GHz:    return "Wi-Fi · 5GHz"
+        case .wifi_24GHz:   return "Wi-Fi · 2.4GHz"
+        case .usbDirect:    return L10n.t("USB-C 直连", "USB-C Direct")
+        case .cradleLAN:    return L10n.t("Cradle 千兆底座", "Cradle 1G LAN")
+        case .lanConnected: return L10n.t("已连接 NC03", "NC03 Connected")
+        case .standby:      return L10n.t("未连接", "Offline")
+        }
+    }
 }
 
 public enum MenuBarDensityMode: String, CaseIterable, Identifiable {
@@ -106,6 +118,14 @@ public enum MenuBarDensityMode: String, CaseIterable, Identifiable {
     case full         = "炫技波形全开 (108pt)"
 
     public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .ultraCompact: return L10n.t("超窄紧凑 (48pt)", "Ultra Compact (48pt)")
+        case .compact:      return L10n.t("标准双行 (82pt)", "Standard Dual (82pt)")
+        case .full:         return L10n.t("波形全开 (108pt)", "Full Sparkline (108pt)")
+        }
+    }
 }
 
 public struct NC03Snapshot: Sendable {
@@ -135,6 +155,7 @@ public struct NC03Snapshot: Sendable {
     public var isOTGCharging: Bool = false
     public var temperatureC: Double? = nil
     public var uptimeText: String = "--"
+    public var rawUptimeSeconds: String = ""
     public var wanIP: String = "-"
     public var wanNetmask: String = "-"
     public var wanGateway: String = "-"
@@ -225,6 +246,44 @@ public struct NC03Snapshot: Sendable {
     public var rawMGDBPreview: [String: String] = [:]
     public var diagnosticStatus: String = "等待首次轮询..."
 
+    public var localizedDiagnosticStatus: String {
+        diagnosticStatus == "等待首次轮询..." ? L10n.t("等待首次轮询...", "Waiting for initial poll...") : diagnosticStatus
+    }
+
+    public var localizedSimSlotBadge: String {
+        if simSlotBadge == "实体 SIM" {
+            return L10n.t("实体 SIM", "Physical SIM")
+        }
+        return simSlotBadge
+    }
+
+    public var localizedComModeBadge: String {
+        if comModeBadge == "ST 标准" {
+            return L10n.t("ST 标准", "ST Standard")
+        } else if comModeBadge == "PA 广域" || comModeBadge == "PA 增强" {
+            return L10n.t("PA 增强", "PA Boost")
+        }
+        return comModeBadge
+    }
+
+    public var localizedUptimeText: String {
+        if !rawUptimeSeconds.isEmpty {
+            return ByteFormatter.formatUptime(rawUptimeSeconds)
+        }
+        return ByteFormatter.formatUptime(uptimeText)
+    }
+
+    public var localizedOperatorName: String {
+        guard L10n.isEnglish else { return operatorName }
+        switch operatorName.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "中国移动": return "China Mobile"
+        case "中国联通": return "China Unicom"
+        case "中国电信": return "China Telecom"
+        case "中国广电": return "China Broadnet"
+        default:         return operatorName
+        }
+    }
+
     public var isChineseCarrierSIM: Bool {
         if simICCID.hasPrefix("8986") { return true }
         let upper = operatorName.uppercased()
@@ -308,25 +367,26 @@ public struct NC03Snapshot: Sendable {
 
     public var activeWifiBandSummary: String {
         if wifiWorkStatus.lowercased() == "close" {
-            return "已关闭"
+            return L10n.t("已关闭", "Off")
         }
+        let unitSuffix = L10n.t("台", " dev")
         let enabledCount = (is24GEnabled ? 1 : 0) + (is5GEnabled ? 1 : 0) + (is6GEnabled ? 1 : 0)
         if enabledCount <= 1 {
             if is5GEnabled {
-                return wifi5GModeLabel.isEmpty ? "5GHz · \(clientCount5G)台" : "5GHz · \(wifi5GModeLabel)"
+                return wifi5GModeLabel.isEmpty ? "5GHz · \(clientCount5G)\(unitSuffix)" : "5GHz · \(wifi5GModeLabel)"
             }
             if is6GEnabled {
-                return "6GHz · \(clientCount6G)台"
+                return "6GHz · \(clientCount6G)\(unitSuffix)"
             }
             if is24GEnabled {
-                return "2.4GHz · \(clientCount2G)台"
+                return "2.4GHz · \(clientCount2G)\(unitSuffix)"
             }
         }
         var parts: [String] = []
         if is24GEnabled { parts.append("2.4G: \(clientCount2G)") }
         if is5GEnabled { parts.append("5G: \(clientCount5G)") }
         if is6GEnabled { parts.append("6G: \(clientCount6G)") }
-        return parts.isEmpty ? "5GHz · \(clientCount5G)台" : parts.joined(separator: "  ")
+        return parts.isEmpty ? "5GHz · \(clientCount5G)\(unitSuffix)" : parts.joined(separator: "  ")
     }
 
     public var totalClientCount: Int {
@@ -353,6 +413,10 @@ public struct PublicIPInfo: Codable, Sendable {
     public var city: String = ""
     public var isp: String = ""
     public var asn: String = ""
+
+    public var displayIP: String {
+        ip == "探测中..." ? L10n.t("探测中...", "Probing...") : ip
+    }
 
     public var flagEmoji: String {
         guard countryCode.count == 2 else { return "🌐" }
@@ -441,6 +505,15 @@ public enum ByteFormatter {
             let days = secs / 86400
             let hours = (secs % 86400) / 3600
             let mins = (secs % 3600) / 60
+            if L10n.isEnglish {
+                if days > 0 {
+                    return "\(days)d \(hours)h \(mins)m"
+                } else if hours > 0 {
+                    return "\(hours)h \(mins)m"
+                } else {
+                    return "\(max(1, mins))m"
+                }
+            }
             if days > 0 {
                 return "\(days)天 \(hours)小时\(mins)分"
             } else if hours > 0 {

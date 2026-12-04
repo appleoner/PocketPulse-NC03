@@ -253,7 +253,7 @@ public actor NC03Client {
             DispatchQueue.global(qos: .userInitiated).async {
                 let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
                 guard fd >= 0 else {
-                    continuation.resume(throwing: NSError(domain: "NC03Socket", code: Int(errno), userInfo: [NSLocalizedDescriptionKey: "创建 Socket 失败"]))
+                    continuation.resume(throwing: NSError(domain: "NC03Socket", code: Int(errno), userInfo: [NSLocalizedDescriptionKey: L10n.t("创建 Socket 失败", "Failed to create socket")]))
                     return
                 }
                 defer { Darwin.close(fd) }
@@ -273,7 +273,7 @@ public actor NC03Client {
                 addr.sin_family = sa_family_t(AF_INET)
                 addr.sin_port = UInt16(80).bigEndian
                 guard inet_pton(AF_INET, host, &addr.sin_addr) == 1 else {
-                    continuation.resume(throwing: NSError(domain: "NC03Socket", code: -1, userInfo: [NSLocalizedDescriptionKey: "无效网关地址 \(host)"]))
+                    continuation.resume(throwing: NSError(domain: "NC03Socket", code: -1, userInfo: [NSLocalizedDescriptionKey: L10n.t("无效网关地址 \(host)", "Invalid gateway IP \(host)")]))
                     return
                 }
 
@@ -293,7 +293,7 @@ public actor NC03Client {
                     var pfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
                     let pr = Darwin.poll(&pfd, 1, remMs)
                     if pr == 0 {
-                        continuation.resume(throwing: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: "连接 192.168.0.1 超时"]))
+                        continuation.resume(throwing: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: L10n.t("连接 192.168.0.1 超时", "Timed out connecting to 192.168.0.1")]))
                         return
                     }
                     if pr < 0 {
@@ -331,7 +331,7 @@ public actor NC03Client {
                 while sent < totalToSend {
                     let remSec = deadline - ProcessInfo.processInfo.systemUptime
                     if remSec <= 0 {
-                        continuation.resume(throwing: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: "发送请求超时"]))
+                        continuation.resume(throwing: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: L10n.t("发送请求超时", "Request send timed out")]))
                         return
                     }
                     let n = outgoing.withUnsafeBytes { rawBuf -> Int in
@@ -361,13 +361,13 @@ public actor NC03Client {
                 readLoop: while true {
                     let remSec = deadline - ProcessInfo.processInfo.systemUptime
                     if remSec <= 0 {
-                        continuation.resume(throwing: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: "等待响应超时"]))
+                        continuation.resume(throwing: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: L10n.t("等待响应超时", "Response timed out")]))
                         return
                     }
                     var rpfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
                     let pr = Darwin.poll(&rpfd, 1, Int32(max(50, remSec * 1000.0)))
                     if pr == 0 {
-                        continuation.resume(throwing: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: "等待响应超时"]))
+                        continuation.resume(throwing: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: L10n.t("等待响应超时", "Response timed out")]))
                         return
                     }
                     if pr < 0 {
@@ -415,7 +415,7 @@ public actor NC03Client {
                 }
 
                 guard let hEnd = headerEndOffset else {
-                    continuation.resume(throwing: NSError(domain: "NC03HTTP", code: -1, userInfo: [NSLocalizedDescriptionKey: "无效 HTTP 响应"]))
+                    continuation.resume(throwing: NSError(domain: "NC03HTTP", code: -1, userInfo: [NSLocalizedDescriptionKey: L10n.t("无效 HTTP 响应", "Invalid HTTP response")]))
                     return
                 }
 
@@ -494,7 +494,7 @@ public actor NC03Client {
             throw NSError(domain: "NC03HTTP", code: statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(statusCode)"])
         }
         if rawText.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<") {
-            throw NSError(domain: "NC03SessionRedirect", code: 401, userInfo: [NSLocalizedDescriptionKey: "收到 HTML 重定向（会话未生效或已过期）"])
+            throw NSError(domain: "NC03SessionRedirect", code: 401, userInfo: [NSLocalizedDescriptionKey: L10n.t("收到 HTML 重定向（会话未生效或已过期）", "Received HTML redirect (session missing or expired)")])
         }
         let decoded = try JSONDecoder().decode([String: MGDBValue].self, from: data)
         return (decoded, statusCode, rawText)
@@ -582,7 +582,10 @@ public actor NC03Client {
             if let d = res["data"]?.objectValue {
                 mergedData.merge(d) { _, new in new }
             }
-            snap.diagnosticStatus = "已连接 NC03 · 登录态=\(auth.loggedIn ? "已认证" : "免登只读") · HTTP \(code) · 字段数=\(mergedData.count)"
+            snap.diagnosticStatus = L10n.t(
+                "已连接 NC03 · 登录态=\(auth.loggedIn ? "已认证" : "免登只读") · HTTP \(code) · 字段数=\(mergedData.count)",
+                "Connected to NC03 · Auth=\(auth.loggedIn ? "Authenticated" : "Read-Only") · HTTP \(code) · Fields=\(mergedData.count)"
+            )
         } catch {
             // Re-authenticate once if session cookie expired
             cookiesByName.removeAll()
@@ -592,9 +595,12 @@ public actor NC03Client {
                     mergedData.merge(d) { _, new in new }
                 }
                 snap.isLoggedIn = true
-                snap.diagnosticStatus = "重登恢复成功 · HTTP \(code) · 字段数=\(mergedData.count)"
+                snap.diagnosticStatus = L10n.t(
+                    "重登恢复成功 · HTTP \(code) · 字段数=\(mergedData.count)",
+                    "Session recovered · HTTP \(code) · Fields=\(mergedData.count)"
+                )
             } else {
-                snap.diagnosticStatus = "MGDB 拉取异常: \(error.localizedDescription)"
+                snap.diagnosticStatus = L10n.t("MGDB 拉取异常: \(error.localizedDescription)", "MGDB fetch error: \(error.localizedDescription)")
                 throw error
             }
         }
@@ -797,6 +803,7 @@ public actor NC03Client {
                 if snap.wanIPv6DNS2 == "-", !parsed.ipv6dns2.isEmpty { snap.wanIPv6DNS2 = parsed.ipv6dns2 }
                 if snap.wanInterfaceName == "-", !parsed.iface.isEmpty { snap.wanInterfaceName = parsed.iface }
                 if snap.uptimeText == "--", let upSecs = parsed.uptimeSecs, upSecs > 0 {
+                    snap.rawUptimeSeconds = String(upSecs)
                     snap.uptimeText = ByteFormatter.formatUptime(String(upSecs))
                 }
                 break
@@ -814,6 +821,7 @@ public actor NC03Client {
                     snap.wanIPv6 = v6
                 }
                 if snap.uptimeText == "--", let up = conn["uptime"]?.stringValue, !up.isEmpty, up != "0" {
+                    snap.rawUptimeSeconds = up
                     snap.uptimeText = ByteFormatter.formatUptime(up)
                 }
             }
@@ -828,6 +836,7 @@ public actor NC03Client {
         }
         if snap.uptimeText == "--" {
             if let flatUp = data["uptime"]?.stringValue, !flatUp.isEmpty, flatUp != "0" {
+                snap.rawUptimeSeconds = flatUp
                 snap.uptimeText = ByteFormatter.formatUptime(flatUp)
             }
         }

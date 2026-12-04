@@ -72,7 +72,7 @@ public struct PopoverDashboardView: View {
             ControlCenterSheet(vm: vm, initialTab: controlCenterTab)
         }
         .sheet(isPresented: $showSettings) {
-            settingsSheet
+            SettingsSheetView(vm: vm)
         }
         .sheet(isPresented: $showInspector) {
             mgdbInspectorSheet
@@ -124,10 +124,10 @@ public struct PopoverDashboardView: View {
                                     .glisseInteractiveSurface(in: Capsule(), tint: GlissePalette.cyan)
                             }
                             .buttonStyle(GlissePressButtonStyle())
-                            .help("当前频段 \(band)，点击调整 5G/4G 锁频")
+                            .help(vm.t("当前频段 \(band)，点击调整 5G/4G 锁频", "Current band \(band); click to adjust 5G/4G band lock"))
                         }
                     } else {
-                        Text("未连 NC03")
+                        Text(vm.t("未连 NC03", "Offline"))
                             .font(.system(size: 9.2, weight: .semibold, design: .monospaced))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
@@ -163,8 +163,10 @@ public struct PopoverDashboardView: View {
                     .glisseInteractiveSurface(in: Capsule())
                     .help(
                         vm.snapshot.isOTGCharging
-                        ? "正在反向供电 (OTG Charging)"
-                        : (vm.snapshot.batterySafeChargeEnabled ? "电池寿命保护模式已开启（防止长期插电鼓包）" : "电池电量")
+                        ? vm.t("正在反向供电 (OTG Charging)", "Reverse charging active (OTG)")
+                        : (vm.snapshot.batterySafeChargeEnabled
+                           ? vm.t("电池寿命保护模式已开启（防止长期插电鼓包）", "Battery safe-charge active")
+                           : vm.t("电池电量", "Battery Level"))
                     )
 
                     Button {
@@ -176,15 +178,15 @@ public struct PopoverDashboardView: View {
                             .font(.system(size: 11, weight: .semibold))
                     }
                     .buttonStyle(.plain)
-                    .help("在浏览器打开 192.168.0.1 管理后台")
+                    .help(vm.t("在浏览器打开 192.168.0.1 管理后台", "Open 192.168.0.1 WebUI in browser"))
                 }
             }
 
             HStack(alignment: .center, spacing: 5) {
                 HStack(spacing: 5) {
-                    badgePill(vm.snapshot.simSlotBadge, tint: .cyan)
+                    badgePill(vm.snapshot.localizedSimSlotBadge, tint: .cyan)
                     badgePill(vm.snapshot.networkTypeBadge, tint: .blue)
-                    badgePill(vm.linkMedium.rawValue, tint: .indigo)
+                    badgePill(vm.linkMedium.displayTitle, tint: .indigo)
                     if vm.isDemoBoostMode {
                         badgePill("DEMO", tint: .purple)
                     }
@@ -193,14 +195,15 @@ public struct PopoverDashboardView: View {
                 Spacer(minLength: 4)
 
                 if vm.snapshot.isConnectedToNC03 {
-                    let opText = vm.snapshot.operatorName == "-" ? vm.snapshot.networkTypeBadge : vm.snapshot.operatorName
-                    Text("连接时长 \(vm.snapshot.uptimeText) · \(opText)")
+                    let opName = vm.snapshot.localizedOperatorName
+                    let opText = opName == "-" ? vm.snapshot.networkTypeBadge : opName
+                    Text(vm.t("连接时长 \(vm.snapshot.localizedUptimeText) · \(opText)", "Up \(vm.snapshot.localizedUptimeText) · \(opText)"))
                         .font(.system(size: 9.5, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                 } else {
-                    Text("当前网络 \(vm.localIP) · 请切回 NC03")
+                    Text(vm.t("当前网络 \(vm.localIP) · 请切回 NC03", "Current Net \(vm.localIP) · Switch to NC03"))
                         .font(.system(size: 9.5, design: .monospaced))
                         .foregroundStyle(.orange.opacity(0.9))
                         .lineLimit(1)
@@ -216,7 +219,7 @@ public struct PopoverDashboardView: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
-                        Text(vm.snapshot.isConnectedToNC03 ? "↓ 整机下行" : "↓ 实时下行")
+                        Text(vm.snapshot.isConnectedToNC03 ? vm.t("↓ 整机下行", "↓ Router Down") : vm.t("↓ 实时下行", "↓ Download"))
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -240,7 +243,7 @@ public struct PopoverDashboardView: View {
                 Spacer()
 
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(vm.snapshot.isConnectedToNC03 ? "↑ 整机上行" : "↑ 实时上行")
+                    Text(vm.snapshot.isConnectedToNC03 ? vm.t("↑ 整机上行", "↑ Router Up") : vm.t("↑ 实时上行", "↑ Upload"))
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -311,14 +314,14 @@ public struct PopoverDashboardView: View {
     private var unlimitedArenaZone: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Label("流量统计", systemImage: "infinity.circle.fill")
+                Label(vm.t("流量统计", "Data Usage"), systemImage: "infinity.circle.fill")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.cyan)
                     .lineLimit(1)
                 Spacer()
                 if let hovered = hoveredDay {
                     if hovered.isFuture {
-                        Text("\(hovered.dateKey.suffix(5)): 未到日期")
+                        Text("\(hovered.dateKey.suffix(5)): \(vm.t("未到日期", "Upcoming"))")
                             .font(.system(size: 9.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -329,7 +332,7 @@ public struct PopoverDashboardView: View {
                             .lineLimit(1)
                     }
                 } else {
-                    Text("当月日度热力晶格")
+                    Text(vm.t("当月日度热力晶格", "Monthly Heatmap"))
                         .font(.system(size: 9.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -338,19 +341,19 @@ public struct PopoverDashboardView: View {
 
             HStack(spacing: 8) {
                 metricBox(
-                    title: "1天用量 (今日)",
+                    title: vm.t("1天用量 (今日)", "Today"),
                     value: ByteFormatter.volumeString(vm.effectiveDayBytes),
-                    sub: vm.snapshot.routerDayUsedBytes != nil ? "NC03 整机统计" : "本机实时累计"
+                    sub: vm.snapshot.routerDayUsedBytes != nil ? vm.t("NC03 整机统计", "Router Total") : vm.t("本机实时累计", "Mac Live Total")
                 )
                 metricBox(
-                    title: "1个月总流量",
+                    title: vm.t("1个月总流量", "This Month"),
                     value: ByteFormatter.volumeString(vm.effectiveMonthBytes),
-                    sub: vm.snapshot.routerMonthUsedBytes != nil ? "NC03 当月总计" : "当月累计账本"
+                    sub: vm.snapshot.routerMonthUsedBytes != nil ? vm.t("NC03 当月总计", "Router Monthly") : vm.t("当月累计账本", "Monthly Ledger")
                 )
                 metricBox(
-                    title: "本机实测吞吐",
+                    title: vm.t("本机实测吞吐", "This Mac"),
                     value: ByteFormatter.volumeString(vm.monthMacBytes),
-                    sub: "Mac 网卡直采"
+                    sub: vm.t("Mac 网卡直采", "Local NIC")
                 )
             }
 
@@ -392,7 +395,7 @@ public struct PopoverDashboardView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text("生涯总吞吐 \(ByteFormatter.volumeString(total))")
+                        Text("\(vm.t("生涯总吞吐", "Lifetime Traffic")) \(ByteFormatter.volumeString(total))")
                             .font(.system(size: 9.2, weight: .semibold, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -431,7 +434,7 @@ public struct PopoverDashboardView: View {
                     Image(systemName: "exclamationmark.shield.fill")
                         .foregroundStyle(.orange)
                         .font(.system(size: 11))
-                    Text("信号良好但持续满载速率受限，疑似触发运营商时段 QoS 软限流")
+                    Text(vm.t("信号良好但持续满载速率受限，疑似触发运营商时段 QoS 软限流", "Strong signal but sustained low throughput; carrier FUP throttling suspected"))
                         .font(.system(size: 9.5))
                         .foregroundStyle(.orange)
                 }
@@ -447,7 +450,7 @@ public struct PopoverDashboardView: View {
             // Left Card: Dual-Hop Ping + 3-Tier IP
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Label("双跳延迟 & IP", systemImage: "point.3.connected.trianglepath.dotted")
+                    Label(vm.t("双跳延迟 & IP", "Latency & IP"), systemImage: "point.3.connected.trianglepath.dotted")
                         .font(.system(size: 10.5, weight: .semibold))
                         .lineLimit(1)
                     Spacer()
@@ -459,23 +462,23 @@ public struct PopoverDashboardView: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .help("切换敏感 IP 隐私打码")
+                    .help(vm.t("切换敏感 IP 隐私打码", "Toggle sensitive IP masking"))
                 }
 
-                pingRow(label: "内网网关", valueMs: vm.lanLatencyMs, thresholdGood: 8, thresholdWarn: 25)
-                pingRow(label: "5G 基站公网", valueMs: vm.wanLatencyMs, thresholdGood: 45, thresholdWarn: 95)
+                pingRow(label: vm.t("内网网关", "Gateway LAN"), valueMs: vm.lanLatencyMs, thresholdGood: 8, thresholdWarn: 25)
+                pingRow(label: vm.t("5G 基站公网", "5G WAN Hop"), valueMs: vm.wanLatencyMs, thresholdGood: 45, thresholdWarn: 95)
 
                 Divider().opacity(0.4)
 
-                ipCopyRow(title: "本机 LAN", raw: vm.localIP, mask: false)
+                ipCopyRow(title: vm.t("本机 LAN", "Local LAN"), raw: vm.localIP, mask: false)
                 ipCopyRow(
-                    title: vm.snapshot.isCGNAT ? "WAN (内网)" : "WAN IP",
+                    title: vm.snapshot.isCGNAT ? vm.t("WAN (内网)", "CGNAT WAN") : "WAN IP",
                     raw: vm.snapshot.wanIP,
                     mask: maskIPs
                 )
                 ipCopyRow(
-                    title: "\(vm.publicIP.flagEmoji) 公网出口",
-                    raw: vm.publicIP.ip,
+                    title: "\(vm.publicIP.flagEmoji) \(vm.t("公网出口", "Public Exit"))",
+                    raw: vm.publicIP.displayIP,
                     mask: maskIPs
                 )
                 if !vm.publicIP.locationSummary.isEmpty {
@@ -491,12 +494,13 @@ public struct PopoverDashboardView: View {
             // Right Card: RF Signal (Bottom-Aligned Blue Bars!) & Connected Clients & IPv6
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Label("射频终端", systemImage: "antenna.radiowaves.left.and.right")
+                    Label(vm.t("射频终端", "Radio"), systemImage: "antenna.radiowaves.left.and.right")
                         .font(.system(size: 10.5, weight: .semibold))
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     Spacer()
                     if vm.snapshot.shouldShowSTPA {
-                        Text("\(vm.snapshot.comModeBadge)")
+                        Text("\(vm.snapshot.localizedComModeBadge)")
                             .font(.system(size: 9, weight: .semibold))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
@@ -527,7 +531,7 @@ public struct PopoverDashboardView: View {
                 }
 
                 HStack(alignment: .center) {
-                    Text("信号强度")
+                    Text(vm.t("信号强度", "Signal"))
                         .font(.system(size: 9.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -548,16 +552,17 @@ public struct PopoverDashboardView: View {
 
                 if let band = vm.snapshot.band {
                     let rfDetail = vm.snapshot.rsrp.map { "\(band) · \($0) dBm" } ?? band
-                    kvRow("驻留频段", rfDetail)
+                    kvRow(vm.t("驻留频段", "Locked Band"), rfDetail)
                 } else if let rsrp = vm.snapshot.rsrp {
                     let rsrpText = vm.snapshot.rsrq.map { "\(rsrp)dBm / \(String(format: "%.0f", $0))dB" } ?? "\(rsrp) dBm"
                     kvRow("RSRP/Q", rsrpText)
                 } else {
-                    let op = vm.snapshot.operatorName == "-" ? vm.snapshot.networkTypeBadge : "\(vm.snapshot.operatorName) \(vm.snapshot.networkTypeBadge)"
-                    kvRow("运营商制式", op)
+                    let opName = vm.snapshot.localizedOperatorName
+                    let op = opName == "-" ? vm.snapshot.networkTypeBadge : "\(opName) \(vm.snapshot.networkTypeBadge)"
+                    kvRow(vm.t("运营商制式", "Carrier"), op)
                 }
 
-                kvRow("Wi-Fi 频段", vm.snapshot.activeWifiBandSummary)
+                kvRow(vm.t("Wi-Fi 频段", "Wi-Fi Band"), vm.snapshot.activeWifiBandSummary)
 
                 Divider().opacity(0.4)
 
@@ -566,11 +571,11 @@ public struct PopoverDashboardView: View {
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("在线终端设备")
+                            Text(vm.t("在线终端设备", "Connected Devices"))
                                 .font(.system(size: 9.5))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
-                            Text("\(vm.effectiveClientCount) / 64 台接入")
+                            Text(vm.t("\(vm.effectiveClientCount) / 64 台接入", "\(vm.effectiveClientCount) / 64 Online"))
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                                 .lineLimit(1)
                         }
@@ -600,7 +605,7 @@ public struct PopoverDashboardView: View {
                 .foregroundStyle(GlissePalette.cyan)
             let cpuStr = vm.snapshot.cpuUsagePercent.map { "\($0)%" } ?? "--%"
             let procStr = vm.snapshot.processCount.map { "\($0)" } ?? "--"
-            Text("CPU \(cpuStr) · RAM \(vm.snapshot.ramUsageText) · 进程 \(procStr)")
+            Text(vm.t("CPU \(cpuStr) · RAM \(vm.snapshot.ramUsageText) · 进程 \(procStr)", "CPU \(cpuStr) · RAM \(vm.snapshot.ramUsageText) · \(procStr) procs"))
                 .font(.system(size: 9.2, weight: .medium, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -647,26 +652,26 @@ public struct PopoverDashboardView: View {
             }
 
             HStack(spacing: 6) {
-                dockButton(icon: "slider.horizontal.3", title: "硬件控制", tint: GlissePalette.cyan) {
+                dockButton(icon: "slider.horizontal.3", title: vm.t("硬件控制", "Controls"), tint: GlissePalette.cyan) {
                     controlCenterTab = .radio
                     showControlCenter = true
                 }
 
                 if vm.snapshot.shouldShowSTPA {
-                    dockButton(icon: "arrow.triangle.2.circlepath", title: "切 ST/PA") {
+                    dockButton(icon: "arrow.triangle.2.circlepath", title: vm.t("切 ST/PA", "ST/PA")) {
                         Task { await vm.switchSTPAMode() }
                     }
                 }
 
-                dockButton(icon: "camera.aperture", title: "脱敏晒图") {
+                dockButton(icon: "camera.aperture", title: vm.t("脱敏晒图", "Share Card")) {
                     vm.exportShowcaseToClipboard()
                 }
 
-                dockButton(icon: "waveform.path.ecg.rectangle", title: "底层探针") {
+                dockButton(icon: "waveform.path.ecg.rectangle", title: vm.t("底层探针", "Probes")) {
                     showInspector = true
                 }
 
-                dockButton(icon: "gearshape.fill", title: "设置") {
+                dockButton(icon: "gearshape.fill", title: vm.t("设置", "Settings")) {
                     passwordInput = vm.savedPassword
                     showSettings = true
                 }
@@ -735,12 +740,13 @@ public struct PopoverDashboardView: View {
     }
 
     private func ipCopyRow(title: String, raw: String, mask: Bool) -> some View {
-        let shown = (mask && raw != "-" && raw != "探测中...") ? ByteFormatter.maskedIP(raw) : raw
+        let isProbing = (raw == "探测中..." || raw == "Probing...")
+        let shown = (mask && raw != "-" && !isProbing) ? ByteFormatter.maskedIP(raw) : raw
         return Button {
             guard raw != "-" else { return }
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(raw, forType: .string)
-            vm.showToast("已复制 \(title): \(raw)")
+            vm.showToast(vm.t("已复制 \(title): \(raw)", "Copied \(title): \(raw)"))
         } label: {
             HStack {
                 Text(title)
@@ -754,7 +760,7 @@ public struct PopoverDashboardView: View {
             }
         }
         .buttonStyle(.plain)
-        .help("点击复制完整地址")
+        .help(vm.t("点击复制完整地址", "Click to copy full address"))
     }
 
     private func kvRow(_ k: String, _ v: String) -> some View {
@@ -793,116 +799,6 @@ public struct PopoverDashboardView: View {
     }
 
     // MARK: - Sheets
-    private var settingsSheet: some View {
-        ZStack {
-            GlisseBackdrop()
-                .ignoresSafeArea()
-
-            GlisseContainer(spacing: 12) {
-                VStack(alignment: .leading, spacing: 13) {
-                    Text("PocketPulse v1.4 偏好设置")
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("HYBRID NC03 管理密码（本地 0600 权限保存，直连绕过系统代理）")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        SecureField("输入 192.168.0.1 登录密码", text: $passwordInput)
-                            .textFieldStyle(.roundedBorder)
-                    }
-                    .glisseCard(cornerRadius: 14, padding: 11)
-
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text("设备与 SIM 信息")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(GlissePalette.cyan)
-
-                        let acqLabel = vm.snapshot.acqOrder.isEmpty ? "-" : vm.snapshot.acqOrder.capitalized
-                        let nrLabel = vm.snapshot.nr5gConfigMode.isEmpty ? "-" : vm.snapshot.nr5gConfigMode.uppercased()
-                        let strategyText = (acqLabel == "-" && nrLabel == "-") ? "-" : "\(acqLabel) · SA/NSA \(nrLabel)"
-
-                        HStack {
-                            Text("固件版本")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text(vm.snapshot.softwareVersion)
-                                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        }
-                        HStack {
-                            Text("5G 驻留策略")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text(strategyText)
-                                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        }
-                        HStack {
-                            Text("SIM ICCID")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text(ByteFormatter.maskedICCID(vm.snapshot.simICCID))
-                                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                            if !vm.snapshot.simICCID.isEmpty {
-                                Button {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(vm.snapshot.simICCID, forType: .string)
-                                    vm.showToast("已复制完整 SIM ICCID")
-                                } label: {
-                                    Image(systemName: "doc.on.doc")
-                                        .font(.system(size: 10.5))
-                                        .foregroundStyle(GlissePalette.cyan)
-                                }
-                                .buttonStyle(.plain)
-                                .help("复制完整 SIM ICCID")
-                            }
-                        }
-                    }
-                    .glisseCard(cornerRadius: 14, padding: 11)
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("顶部状态栏尺寸模式")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.secondary)
-                            GlisseOptionStrip(
-                                options: [
-                                    (MenuBarDensityMode.ultraCompact, "超窄 (48pt)"),
-                                    (MenuBarDensityMode.compact, "标准 (82pt)"),
-                                    (MenuBarDensityMode.full, "波形全开 (108pt)")
-                                ],
-                                selection: $vm.densityMode
-                            )
-                        }
-
-                        Divider().opacity(0.28)
-
-                        GlisseToggleRow("隐藏程序坞 (Dock) 图标", subtitle: "开启后仅常驻顶部状态栏", isOn: $vm.hideDockIcon)
-                        GlisseToggleRow("炫技仿真加速模式", subtitle: "模拟 5G 高速波形（仅视觉演示）", isOn: $vm.isDemoBoostMode)
-                    }
-                    .glisseCard(cornerRadius: 14, padding: 11)
-
-                    HStack(spacing: 8) {
-                        GlissePillButton("退出插件", variant: .destructive) {
-                            NSApplication.shared.terminate(nil)
-                        }
-                        Spacer()
-                        GlissePillButton("取消", variant: .glass) {
-                            showSettings = false
-                        }
-                        GlissePillButton("保存并同步", icon: "checkmark", variant: .filled) {
-                            vm.updatePassword(passwordInput)
-                            showSettings = false
-                        }
-                    }
-                }
-                .padding(18)
-            }
-        }
-        .frame(width: 416)
-    }
-
     private var mgdbInspectorSheet: some View {
         let filteredKeys = vm.snapshot.rawMGDBPreview.keys.sorted().filter { k in
             guard !inspectorSearch.isEmpty else { return true }
@@ -919,33 +815,33 @@ public struct PopoverDashboardView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("NC03 底层接口实时探针 (MGDB Inspector)")
+                                Text(vm.t("NC03 底层接口实时探针 (MGDB Inspector)", "NC03 Live Probe Inspector (MGDB)"))
                                     .font(.system(size: 15, weight: .bold, design: .rounded))
-                                Text("透视 192.168.0.1 返回的全部原始硬件字段")
+                                Text(vm.t("透视 192.168.0.1 返回的全部原始硬件字段", "Inspect all raw hardware fields returned by 192.168.0.1"))
                                     .font(.system(size: 10.5))
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            GlissePillButton("复制全部", icon: "doc.on.doc", variant: .glass) {
+                            GlissePillButton(vm.t("复制全部", "Copy All"), icon: "doc.on.doc", variant: .glass) {
                                 let dump = vm.snapshot.rawMGDBPreview.keys.sorted()
                                     .map { "\($0) = \(vm.snapshot.rawMGDBPreview[$0] ?? "")" }
                                     .joined(separator: "\n")
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(dump, forType: .string)
-                                vm.showToast("已复制全部 \(vm.snapshot.rawMGDBPreview.count) 个 MGDB 字段")
+                                vm.showToast(vm.t("已复制全部 \(vm.snapshot.rawMGDBPreview.count) 个 MGDB 字段", "Copied all \(vm.snapshot.rawMGDBPreview.count) MGDB fields"))
                             }
-                            GlissePillButton("关闭", variant: .filled) {
+                            GlissePillButton(vm.t("关闭", "Close"), variant: .filled) {
                                 showInspector = false
                             }
                         }
 
-                        Text("诊断状态：\(vm.snapshot.diagnosticStatus)")
+                        Text("\(vm.t("诊断状态：", "Status: "))\(vm.snapshot.localizedDiagnosticStatus)")
                             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(vm.snapshot.isLoggedIn ? GlissePalette.onGreen : .orange)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .glisseCard(cornerRadius: 10, padding: 8)
 
-                        TextField("搜索字段名或数值（如 band / used / battery / ip）...", text: $inspectorSearch)
+                        TextField(vm.t("搜索字段名或数值（如 band / used / battery / ip）...", "Search keys or values (e.g. band / used / battery / ip)..."), text: $inspectorSearch)
                             .textFieldStyle(.roundedBorder)
                     }
                 }
@@ -954,11 +850,11 @@ public struct PopoverDashboardView: View {
                 if filteredKeys.isEmpty {
                     VStack(spacing: 10) {
                         Text(vm.snapshot.rawMGDBPreview.isEmpty
-                             ? "暂未读到 MGDB 字段，请点击下方「立即重连抓取」或检查 192.168.0.1 密码。"
-                             : "没有匹配「\(inspectorSearch)」的字段。")
+                             ? vm.t("暂未读到 MGDB 字段，请点击下方「立即重连抓取」或检查 192.168.0.1 密码。", "No MGDB fields loaded yet. Tap Reconnect below or verify 192.168.0.1 password.")
+                             : vm.t("没有匹配「\(inspectorSearch)」的字段。", "No fields matching \"\(inspectorSearch)\"."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        GlissePillButton("立即重连抓取", icon: "arrow.clockwise", variant: .filled) {
+                        GlissePillButton(vm.t("立即重连抓取", "Reconnect & Fetch"), icon: "arrow.clockwise", variant: .filled) {
                             Task { await vm.forceRefreshNow() }
                         }
                     }
@@ -999,7 +895,7 @@ public struct PopoverDashboardView: View {
                 return vm.snapshot.connectedClients
             }
             if vm.localIP != "-" && vm.localIP.hasPrefix("192.168.0.") {
-                return [ConnectedClient(hostname: Host.current().localizedName ?? "当前 Mac", ip: vm.localIP, mac: "本机直连", band: vm.linkMedium.rawValue)]
+                return [ConnectedClient(hostname: Host.current().localizedName ?? vm.t("当前 Mac", "This Mac"), ip: vm.localIP, mac: vm.t("本机直连", "Direct Link"), band: vm.linkMedium.displayTitle)]
             }
             return []
         }()
@@ -1012,14 +908,14 @@ public struct PopoverDashboardView: View {
                 GlisseContainer(spacing: 8) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("在线终端设备 (\(vm.effectiveClientCount) 台)")
+                            Text(vm.t("在线终端设备 (\(vm.effectiveClientCount) 台)", "Connected Devices (\(vm.effectiveClientCount))"))
                                 .font(.system(size: 15, weight: .bold, design: .rounded))
-                            Text("当前启用频段：\(vm.snapshot.activeWifiBandSummary)")
+                            Text("\(vm.t("当前启用频段：", "Active Band: "))\(vm.snapshot.activeWifiBandSummary)")
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        GlissePillButton("关闭", variant: .filled) {
+                        GlissePillButton(vm.t("关闭", "Close"), variant: .filled) {
                             showClientsSheet = false
                         }
                     }
@@ -1043,7 +939,7 @@ public struct PopoverDashboardView: View {
                                     Text(c.ip)
                                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                                     if c.uptimeSeconds != nil {
-                                        Text("在线 \(c.uptimeDisplay)")
+                                        Text("\(vm.t("在线", "Online")) \(c.uptimeDisplay)")
                                             .font(.system(size: 9.5, design: .monospaced))
                                             .foregroundStyle(.secondary)
                                     }
@@ -1059,5 +955,185 @@ public struct PopoverDashboardView: View {
             .padding(16)
         }
         .frame(width: 400, height: 330)
+    }
+}
+
+public struct SettingsSheetView: View {
+    @ObservedObject var vm: DashboardViewModel
+    public var isPreviewMode: Bool = false
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var passwordInput: String = ""
+
+    public init(vm: DashboardViewModel, isPreviewMode: Bool = false) {
+        self.vm = vm
+        self.isPreviewMode = isPreviewMode
+        self._passwordInput = State(initialValue: vm.savedPassword)
+    }
+
+    public var body: some View {
+        ZStack {
+            GlisseBackdrop()
+                .ignoresSafeArea()
+
+            GlisseContainer(spacing: 12) {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(vm.t("PocketPulse v1.6 偏好设置", "PocketPulse v1.6 Settings"))
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                        Text(vm.t("HYBRID Wi-Fi 5G NC03 状态栏伴侣", "HYBRID Wi-Fi 5G NC03 Menu Bar Companion"))
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(vm.t("HYBRID NC03 管理密码（本地 0600 权限保存，直连绕过系统代理）", "NC03 Admin Password (Stored locally 0600 · bypasses VPN/TUN)"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if isPreviewMode {
+                            HStack {
+                                Text("••••••••••••")
+                                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text(vm.t("已保存本地凭据 (0600)", "Saved Locally (0600)"))
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(GlissePalette.onGreen)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(GlissePalette.onGreen.opacity(0.16), in: Capsule())
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.6)
+                            )
+                        } else {
+                            SecureField(vm.t("输入 192.168.0.1 登录密码", "Enter 192.168.0.1 login password"), text: $passwordInput)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                    }
+                    .glisseCard(cornerRadius: 14, padding: 11)
+
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(vm.t("设备与 SIM 信息", "Device & SIM Info"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(GlissePalette.cyan)
+
+                        let acqLabel = vm.snapshot.acqOrder.isEmpty ? "-" : vm.snapshot.acqOrder.capitalized
+                        let nrLabel = vm.snapshot.nr5gConfigMode.isEmpty ? "-" : vm.snapshot.nr5gConfigMode.uppercased()
+                        let strategyText = (acqLabel == "-" && nrLabel == "-") ? "-" : "\(acqLabel) · SA/NSA \(nrLabel)"
+
+                        HStack {
+                            Text(vm.t("固件版本", "Firmware"))
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(vm.snapshot.softwareVersion)
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        }
+                        HStack {
+                            Text(vm.t("5G 驻留策略", "5G Policy"))
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(strategyText)
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        }
+                        HStack {
+                            Text("SIM ICCID")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(ByteFormatter.maskedICCID(vm.snapshot.simICCID))
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            if !vm.snapshot.simICCID.isEmpty {
+                                Button {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(vm.snapshot.simICCID, forType: .string)
+                                    vm.showToast(vm.t("已复制完整 SIM ICCID", "Copied full SIM ICCID"))
+                                } label: {
+                                    Image(systemName: "doc.on.doc")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(GlissePalette.cyan)
+                                }
+                                .buttonStyle(.plain)
+                                .help(vm.t("复制完整 SIM ICCID", "Copy full SIM ICCID"))
+                            }
+                        }
+                    }
+                    .glisseCard(cornerRadius: 14, padding: 11)
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(vm.t("界面语言 / Language", "Language / 语言"))
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Spacer()
+                            GlisseOptionStrip(
+                                options: [
+                                    (AppLanguage.system, vm.t("跟随系统", "System")),
+                                    (AppLanguage.zhHans, "简体中文"),
+                                    (AppLanguage.en, "English")
+                                ],
+                                selection: $vm.appLanguage
+                            )
+                        }
+
+                        Divider().opacity(0.28)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(vm.t("顶部状态栏尺寸模式", "Menu Bar Density"))
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            GlisseOptionStrip(
+                                options: [
+                                    (MenuBarDensityMode.ultraCompact, vm.t("超窄 (48pt)", "Compact (48pt)")),
+                                    (MenuBarDensityMode.compact, vm.t("标准 (82pt)", "Standard (82pt)")),
+                                    (MenuBarDensityMode.full, vm.t("波形全开 (108pt)", "Sparkline (108pt)"))
+                                ],
+                                selection: $vm.densityMode
+                            )
+                        }
+
+                        Divider().opacity(0.28)
+
+                        GlisseToggleRow(
+                            vm.t("隐藏程序坞 (Dock) 图标", "Hide Dock Icon"),
+                            subtitle: vm.t("开启后仅常驻顶部状态栏", "Keep app strictly in the macOS menu bar"),
+                            isOn: $vm.hideDockIcon
+                        )
+                        GlisseToggleRow(
+                            vm.t("仿真波形演示模式", "Demo Waveform Boost"),
+                            subtitle: vm.t("模拟 5G 高速波形（仅视觉演示）", "Synthesizes high-speed 5G curves for UI preview"),
+                            isOn: $vm.isDemoBoostMode
+                        )
+                    }
+                    .glisseCard(cornerRadius: 14, padding: 11)
+
+                    HStack(spacing: 8) {
+                        GlissePillButton(vm.t("退出插件", "Quit"), variant: .destructive) {
+                            NSApplication.shared.terminate(nil)
+                        }
+                        Spacer()
+                        GlissePillButton(vm.t("取消", "Cancel"), variant: .glass) {
+                            dismiss()
+                        }
+                        GlissePillButton(vm.t("保存并同步", "Save & Sync"), icon: "checkmark", variant: .filled) {
+                            vm.updatePassword(passwordInput)
+                            dismiss()
+                        }
+                    }
+                }
+                .padding(18)
+            }
+        }
+        .frame(width: 432)
+        .onAppear {
+            passwordInput = vm.savedPassword
+        }
     }
 }

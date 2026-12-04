@@ -1,6 +1,11 @@
 import SwiftUI
 import AppKit
 
+/// Snapshot export override so `ImageRenderer` paints crisp dark frosted cards without invisible Metal glass layers
+public enum GlisseRenderMode {
+    @MainActor public static var isSnapshotExport: Bool = false
+}
+
 /// Authentic Glisse (`0kzh/glisse`) + Apple Liquid Glass color & rim tokens
 public enum GlissePalette {
     public static let fill = Color(red: 0.0, green: 0.569, blue: 1.0)         // #0091FF
@@ -28,37 +33,44 @@ public struct GlisseBackdrop: View {
 
     public var body: some View {
         ZStack {
-            FrostedVisualEffectView(material: .popover, blendingMode: .behindWindow)
+            if GlisseRenderMode.isSnapshotExport {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.11, green: 0.14, blue: 0.20),
+                        Color(red: 0.08, green: 0.10, blue: 0.15)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            } else {
+                FrostedVisualEffectView(material: .popover, blendingMode: .behindWindow)
+            }
 
             GeometryReader { geo in
+                let maxDim = max(geo.size.width, geo.size.height, 360)
                 ZStack {
                     RadialGradient(
                         colors: [GlissePalette.cyan.opacity(0.17), Color.clear],
-                        center: .center,
-                        startRadius: 8,
-                        endRadius: max(geo.size.width, 300) * 0.65
+                        center: UnitPoint(x: 0.15, y: 0.10),
+                        startRadius: 0,
+                        endRadius: maxDim * 0.60
                     )
-                    .frame(width: geo.size.width * 0.85, height: geo.size.width * 0.85)
-                    .position(x: geo.size.width * 0.15, y: geo.size.height * 0.10)
 
                     RadialGradient(
                         colors: [GlissePalette.indigo.opacity(0.16), Color.clear],
-                        center: .center,
-                        startRadius: 8,
-                        endRadius: max(geo.size.width, 300) * 0.65
+                        center: UnitPoint(x: 0.86, y: 0.88),
+                        startRadius: 0,
+                        endRadius: maxDim * 0.62
                     )
-                    .frame(width: geo.size.width * 0.90, height: geo.size.width * 0.90)
-                    .position(x: geo.size.width * 0.86, y: geo.size.height * 0.88)
 
                     RadialGradient(
                         colors: [Color.mint.opacity(0.07), Color.clear],
-                        center: .center,
-                        startRadius: 4,
-                        endRadius: max(geo.size.width, 240) * 0.45
+                        center: UnitPoint(x: 0.78, y: 0.45),
+                        startRadius: 0,
+                        endRadius: maxDim * 0.45
                     )
-                    .frame(width: geo.size.width * 0.65, height: geo.size.width * 0.65)
-                    .position(x: geo.size.width * 0.78, y: geo.size.height * 0.45)
                 }
+                .frame(width: geo.size.width, height: geo.size.height)
                 .allowsHitTesting(false)
             }
         }
@@ -76,7 +88,7 @@ public struct GlisseContainer<Content: View>: View {
     }
 
     public var body: some View {
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, *), !GlisseRenderMode.isSnapshotExport {
             GlassEffectContainer(spacing: spacing) {
                 content
             }
@@ -90,7 +102,7 @@ public extension View {
     @ViewBuilder
     func glisseCard(cornerRadius: CGFloat = 16, padding: CGFloat = 12, tint: Color? = nil) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, *), !GlisseRenderMode.isSnapshotExport {
             let glass: Glass = tint != nil ? .regular.tint(tint!.opacity(0.22)) : .regular
             self
                 .padding(padding)
@@ -104,13 +116,17 @@ public extension View {
                 .padding(padding)
                 .background(
                     ZStack {
-                        shape.fill(.ultraThinMaterial)
+                        if GlisseRenderMode.isSnapshotExport {
+                            shape.fill(Color.white.opacity(0.065))
+                        } else {
+                            shape.fill(.ultraThinMaterial)
+                        }
                         if let tint {
-                            shape.fill(tint.opacity(0.08))
+                            shape.fill(tint.opacity(0.10))
                         }
                         shape.fill(
                             LinearGradient(
-                                colors: [Color.white.opacity(0.08), Color.clear],
+                                colors: [Color.white.opacity(0.09), Color.clear],
                                 startPoint: .top,
                                 endPoint: .center
                             )
@@ -126,7 +142,7 @@ public extension View {
 
     @ViewBuilder
     func glisseInteractiveSurface<S: InsettableShape>(in shape: S, tint: Color? = nil) -> some View {
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, *), !GlisseRenderMode.isSnapshotExport {
             let glass: Glass = tint != nil ? .regular.tint(tint!.opacity(0.28)).interactive() : .regular.interactive()
             self
                 .glassEffect(glass, in: shape)
@@ -137,7 +153,7 @@ public extension View {
         } else {
             self
                 .background(
-                    shape.fill(tint?.opacity(0.16) ?? Color.primary.opacity(0.07))
+                    shape.fill(tint?.opacity(0.18) ?? Color.white.opacity(0.08))
                 )
                 .overlay(
                     shape.strokeBorder(GlissePalette.rimGradient, lineWidth: 0.65)

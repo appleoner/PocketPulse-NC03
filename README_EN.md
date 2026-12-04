@@ -7,7 +7,7 @@
   <p>Built for <strong>macOS 14+</strong> (including macOS 26 / 27 native Liquid Glass) and <strong>NC03_8.00.46</strong> firmware over both USB-C direct ECM and Wi-Fi.</p>
   <p><a href="./README.md">简体中文</a> · <strong>English Documentation</strong> · <a href="https://github.com/appleoner/PocketPulse-NC03/issues">Open an Issue</a> · <a href="https://github.com/appleoner/PocketPulse-NC03/pulls">Submit a PR / MR</a></p>
   <p>
-    <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Version" src="https://img.shields.io/badge/Version-v1.5.1-0EA5E9?style=flat-square"></a>
+    <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Version" src="https://img.shields.io/badge/Version-v1.6.0-0EA5E9?style=flat-square"></a>
     <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Platform" src="https://img.shields.io/badge/macOS-14%2B%20(Sonoma%20%2F%20Sequoia%20%2F%2026%2B)-111827?style=flat-square&logo=apple"></a>
     <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Swift" src="https://img.shields.io/badge/Swift-6%20%2F%20SwiftUI-F05138?style=flat-square&logo=swift&logoColor=white"></a>
     <a href="https://github.com/appleoner/PocketPulse-NC03/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/appleoner/PocketPulse-NC03?style=flat-square&color=F59E0B&label=Stars"></a>
@@ -32,22 +32,51 @@
 - **Active Optimal Band Scanner**: Automatically picks candidate bands for your SIM carrier (e.g., `N28 / N41 / N79`), temporarily locks and probes settled 3GPP `RSRP` & `SINR` metrics for each band, ranks the strongest band with one-click lock, and always restores your prior lock on completion or cancellation.
 - **Whole-Router Live Speed & Rollover-Safe Ledger**: Tracks both your Mac NIC counters and the router's device-wide `statistics_rx_bytes` / `statistics_tx_bytes` counters (compensated for NC03's ~4.8s flush cadence to eliminate `2.5x` aliasing spikes), so speed tests run on Wi-Fi-connected phones also appear on your Mac dashboard. Includes midnight clock-skew protection and a 31-day usage heatmap.
 - **Hardware Sensors & Safe Wi-Fi Recovery**: Live monitoring for CPU load, RAM usage, process count, battery temperature, battery voltage, capacity, Carrier Aggregation (`CA`), TX power, USB 3.0/2.0 tethering, IP passthrough (bridge mode), one-click cellular redial, and multi-step **5GHz Wi-Fi AP recovery** (if ECO mode ever shuts off Wi-Fi broadcast).
-- **Glisse Liquid Glass UI**: Adaptive 3-density menu bar renderer, focus-loss auto-dismiss popover, click-to-copy masked IPs, searchable raw MGDB probe inspector, and 2x redacted showcase card exporter.
+- **Glisse Liquid Glass UI & Bilingual Support**: Adaptive 3-density menu bar renderer, live **English / 简体中文 / System** language switch in Settings, focus-loss auto-dismiss popover, click-to-copy masked IPs, searchable raw MGDB probe inspector, and 2x redacted showcase card exporter.
 
 ---
 
 ## Screenshots
 
+### Dashboard & Hidden 5G Band Lock / Scanner
+
 <div align="center">
   <table>
     <tr>
       <td align="center" width="50%">
-        <img src="./docs/preview_dashboard.jpg" alt="PocketPulse Dashboard" width="360">
-        <br><sub><b>Live Dashboard: Whole-Router Waveform · Monthly Heatmap · Dual-Hop Latency · RF & Hardware Probes</b></sub>
+        <img src="./docs/en_dashboard.png" alt="PocketPulse Dashboard (English)" width="340">
+        <br><sub><b>Live Dashboard: Whole-Router Waveform · Monthly Heatmap · Dual-Hop Ping · RF & CPU/Battery</b></sub>
       </td>
       <td align="center" width="50%">
-        <img src="./docs/preview_bandlock.jpg" alt="5G Band Lock & Scanner" width="360">
-        <br><sub><b>Hardware Control Center: Hidden 5G/4G Band Lock · Optimal Band Scanner · 3-Way Mode</b></sub>
+        <img src="./docs/en_control_radio.png" alt="5G Band Lock & Scanner (English)" width="420">
+        <br><sub><b>Hardware Control Center: Hidden 5G/4G Band Lock · Optimal Band Scanner · 3-Way RAT Mode</b></sub>
+      </td>
+    </tr>
+  </table>
+</div>
+
+### Hardware Control Center & Settings Overview
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center" width="50%">
+        <img src="./docs/en_control_power.png" alt="Power & Screen Controls (English)" width="400">
+        <br><sub><b>Power & Screen: Battery Safe-Charge · Auto Power-On · ECO / Idle Sleep / LCD Timeout</b></sub>
+      </td>
+      <td align="center" width="50%">
+        <img src="./docs/en_control_link.png" alt="Wi-Fi, USB & Bridge Controls (English)" width="400">
+        <br><sub><b>Wi-Fi / USB / Bridge: TX Power · One-Click Wi-Fi Rescue · USB 3.0 · IP Passthrough</b></sub>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" width="50%">
+        <img src="./docs/en_control_system.png" alt="Hardware Telemetry & Redial (English)" width="400">
+        <br><sub><b>System & Redial: CPU / RAM / Temp / Voltage / CA · 1-Click IP Redial · Device Fingerprint</b></sub>
+      </td>
+      <td align="center" width="50%">
+        <img src="./docs/en_settings.png" alt="PocketPulse Settings (English)" width="380">
+        <br><sub><b>Settings: Live English / Chinese Switch · Menu Bar Density · Local 0600 Credential Storage</b></sub>
       </td>
     </tr>
   </table>
@@ -57,20 +86,31 @@
 
 ## Quick Start
 
-### Requirements
+### Option 1: Pre-Built DMG Download (Recommended · No Xcode Required)
 
-- **macOS**: macOS 14.0 Sonoma or newer (macOS 26+ recommended for native Liquid Glass rendering)
-- **Toolchain**: Xcode Command Line Tools (`swift` 6.x & `iconutil`)
-- **Router**: HYBRID Wi-Fi 5G NC03 (tested on firmware `NC03_8.00.46`)
+> Universal Binary (**Apple Silicon + Intel**) `.dmg` releases are published directly on GitHub — zero local compilation required:
 
-### Build & Run
+1. Download **`PocketPulse-NC03-v1.6.0.dmg`** from **[GitHub Releases](https://github.com/appleoner/PocketPulse-NC03/releases/latest)**.
+2. Open the `.dmg` and drag **`PocketPulse.app`** into **`Applications`**.
+3. Because this open-source build uses ad-hoc signing without paid Apple notarization, if macOS Gatekeeper warns on first launch, run this one-liner in Terminal:
+   ```bash
+   xattr -cr /Applications/PocketPulse.app
+   ```
+4. Open PocketPulse, click **Settings**, and enter your `192.168.0.1` router password.
+
+### Option 2: Build from Source (For Developers)
+
+- **Requirements**: macOS 14.0 Sonoma or newer (macOS 26+ recommended for native Liquid Glass) · Xcode Command Line Tools (`swift` & `iconutil`) · HYBRID Wi-Fi 5G NC03 (`NC03_8.00.46`)
 
 ```bash
 git clone https://github.com/appleoner/PocketPulse-NC03.git
 cd PocketPulse-NC03
-chmod +x scripts/build_and_run.sh
+chmod +x scripts/build_and_run.sh scripts/build_dmg.sh
 
 NC03_PASSWORD='your_router_admin_password' ./scripts/build_and_run.sh
+
+# Optional: build a Universal .dmg installer in dist/
+./scripts/build_dmg.sh
 ```
 
 > Your admin password is stored locally with `0600` file permissions at `~/Library/Application Support/PocketPulse/.nc03_auth_token`. You can also omit `NC03_PASSWORD` and enter it later via the in-app Settings sheet.
@@ -79,13 +119,13 @@ NC03_PASSWORD='your_router_admin_password' ./scripts/build_and_run.sh
 
 ## Contributing (Issues & PRs / MRs Welcome!)
 
-**PocketPulse-NC03 is open source under the MIT License — Issues, feature requests, bug reports, and Pull Requests / Merge Requests are warmly welcome!**
+**PocketPulse-NC03 is open source under the MIT License. I currently develop and maintain this project solo — Issues, feature ideas, bug reports, and Pull Requests / Merge Requests are always welcome!**
 
 - **Open an Issue**: Found a UI glitch, proxy edge case, firmware quirk, or want support for another MeiG / Qualcomm-based 5G MiFi router? Please open an **[Issue](https://github.com/appleoner/PocketPulse-NC03/issues)** with your firmware version and sanitized fields from the built-in **Raw MGDB Inspector**.
 - **Submit a Pull Request / Merge Request (PR / MR)**:
   1. Fork this repository and create a feature/fix branch from `main` (e.g. `feat/adapter-xxx` or `fix/ui-xxx`).
   2. Verify the release build locally via `./scripts/build_and_run.sh`.
-  3. Open a **[Pull Request](https://github.com/appleoner/PocketPulse-NC03/pulls)** describing what changed and how it was tested — code cleanups, localization, UI polish, and new device adapters are all appreciated!
+  3. Open a **[Pull Request](https://github.com/appleoner/PocketPulse-NC03/pulls)** describing what changed and how it was tested — I review incoming PRs personally and gladly merge code improvements, localization refinements, UI polish, and new device adapters!
 
 ---
 
