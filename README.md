@@ -3,12 +3,12 @@
   <a href="https://github.com/appleoner/PocketPulse-NC03"><img src="./docs/AppIcon.png" alt="PocketPulse App Icon" width="144"></a>
   <br>
   <h1>PocketPulse-NC03</h1>
-  <p>面向 <strong>HYBRID Wi-Fi 5G NC03</strong> 随身 Wi-Fi 的原生 macOS 菜单栏状态监视与硬件控制中心（Glisse Liquid Glass 液态玻璃风格 · 代理直连共存版）</p>
-  <p>原生支持 <strong>macOS 14+</strong>（含 macOS 26 / 27 液态玻璃效果）与 <strong>NC03_8.00.46</strong> 固件，支持 USB-C 直连与 Wi-Fi 双接入。</p>
-  <p><strong>简体中文</strong> · <a href="./README_EN.md">English Documentation</a> · <a href="https://github.com/appleoner/PocketPulse-NC03/issues">提交 Issue 反馈</a> · <a href="https://github.com/appleoner/PocketPulse-NC03/pulls">发起 PR / MR 贡献</a></p>
+  <p>面向 <strong>HYBRID Wi-Fi 5G NC03</strong> 随身 Wi-Fi 的原生 macOS 状态栏 &amp; iOS（含 iPhone Duo 折叠适配）监视与硬件控制中心（Glisse Liquid Glass 液态玻璃 · 代理共存）</p>
+  <p>原生支持 <strong>macOS 14+</strong>、<strong>iOS 17+ / iOS 27.1+ (iPhone Duo 折叠屏)</strong> 与 <strong>NC03_8.00.46</strong> 固件，支持 USB-C 直连与 Wi-Fi 双接入。</p>
+  <p><strong>简体中文</strong> · <a href="./README_EN.md">English Documentation</a> · <a href="https://github.com/appleoner/PocketPulse-NC03/releases/latest">下载 DMG / IPA</a> · <a href="https://github.com/appleoner/PocketPulse-NC03/issues">提交 Issue 反馈</a> · <a href="https://github.com/appleoner/PocketPulse-NC03/pulls">发起 PR / MR 贡献</a></p>
   <p>
-    <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Version" src="https://img.shields.io/badge/Version-v1.6.0-0EA5E9?style=flat-square"></a>
-    <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Platform" src="https://img.shields.io/badge/macOS-14%2B%20(Sonoma%20%2F%20Sequoia%20%2F%2026%2B)-111827?style=flat-square&logo=apple"></a>
+    <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Version" src="https://img.shields.io/badge/Version-v1.7.0-0EA5E9?style=flat-square"></a>
+    <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Platform" src="https://img.shields.io/badge/macOS-14%2B%20%7C%20iOS%20%26%20iPhone%20Duo-111827?style=flat-square&logo=apple"></a>
     <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Swift" src="https://img.shields.io/badge/Swift-6%20%2F%20SwiftUI-F05138?style=flat-square&logo=swift&logoColor=white"></a>
     <a href="https://github.com/appleoner/PocketPulse-NC03/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/appleoner/PocketPulse-NC03?style=flat-square&color=F59E0B&label=Stars"></a>
     <a href="https://github.com/appleoner/PocketPulse-NC03/issues"><img alt="GitHub Issues" src="https://img.shields.io/github/issues/appleoner/PocketPulse-NC03?style=flat-square&color=10B981&label=Issues"></a>
@@ -87,15 +87,32 @@
   </table>
 </div>
 
+### iOS &amp; iPhone Duo 客户端（折叠适配 · 展开双栏控制台）
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center" width="38%">
+        <img src="./docs/ios_compact.png" alt="PocketPulse iOS 单屏版" width="240">
+        <br><sub><b>标准 iPhone / Duo 折叠态：底部液态玻璃导航 · 下拉即刻直连刷新</b></sub>
+      </td>
+      <td align="center" width="62%">
+        <img src="./docs/ios_duo_unfolded.png" alt="PocketPulse iPhone Duo 展开双栏版" width="440">
+        <br><sub><b>iPhone Duo 展开态 / 宽屏双栏：左看实时波形与探针，右控 5G 锁频 · 支持 <code>UIHingeInteraction</code> 悬停分屏 HUD</b></sub>
+      </td>
+    </tr>
+  </table>
+</div>
+
 ---
 
 ## 快速开始
 
-### 方式一：直接下载 DMG 安装包（推荐 · 免 Xcode 编译）
+### macOS 版：直接下载 DMG 安装包（推荐 · 免 Xcode 编译）
 
 > 已提供 **Apple Silicon (M 系列) + Intel 通用双架构（Universal Binary）** `.dmg` 安装包，无需安装 Xcode 即可直接运行：
 
-1. 前往 **[GitHub Releases 页面](https://github.com/appleoner/PocketPulse-NC03/releases/latest)** 下载最新的 `PocketPulse-NC03-v1.6.0.dmg`；
+1. 前往 **[GitHub Releases 页面](https://github.com/appleoner/PocketPulse-NC03/releases/latest)** 下载最新的 `PocketPulse-NC03-v1.7.0.dmg`；
 2. 双击打开 `.dmg`，将 **`PocketPulse.app`** 拖入右侧 **`Applications`** 文件夹；
 3. 首次打开若遇到 macOS「无法验证开发者 / 已损坏」提示（因为开源版使用本地 Ad-hoc 签名未购买 Apple 开发者公证），在终端执行一行命令放行即可：
    ```bash
@@ -103,7 +120,14 @@
    ```
 4. 启动后点击底部「**设置**」输入你的 `192.168.0.1` 路由器后台密码即可。
 
-### 方式二：源码编译与启动（适合开发者）
+### iOS &amp; iPhone Duo 版：下载 IPA 自签名安装（支持免越狱侧载）
+
+> 已在 **[GitHub Releases 页面](https://github.com/appleoner/PocketPulse-NC03/releases/latest)** 同步发布未签名通用 **`.ipa` 安装包**（`PocketPulse-NC03-iOS-v1.7.0.ipa`，`arm64` 原生构建 · 原生支持 iPhone Duo `UIHingeInteraction` 合盖/半折桌面 HUD/展开双栏三种形态，且同样绕过 Shadowrocket / Stash TUN 直连 `192.168.0.1`）：
+
+- **自签名侧载安装**：下载 `PocketPulse-NC03-iOS-v1.7.0.ipa`，使用 **AltStore / SideStore / Sideloadly / Feather / ESign / TrollStore / 爱思助手** 等任意常用工具用个人 Apple ID 或自签证书直接签名安装；
+- **开发者 Xcode 真机构建**：打开 `ios/PocketPulseIOS.xcodeproj`（或用 `xcodegen generate` 生成），选择你的开发团队并连接 iPhone 运行安装，或执行 `./scripts/build_ipa.sh` 重新打包 `.ipa`。
+
+### macOS 源码编译与启动（适合开发者）
 
 - **环境要求**：macOS 14.0 Sonoma 及以上（推荐 macOS 26 / 27 体验完整液态玻璃效果）+ Xcode Command Line Tools（`swift` & `iconutil`）+ HYBRID Wi-Fi 5G NC03（固件 `NC03_8.00.46`）
 

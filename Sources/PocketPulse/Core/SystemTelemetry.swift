@@ -222,6 +222,11 @@ public final class SystemTelemetry: @unchecked Sendable {
         }
     }
 
+    private final class LatencyResumeBox: @unchecked Sendable {
+        let lock = NSLock()
+        var finished = false
+    }
+
     public static func measureTCPLatencyMs(host: String, port: UInt16, timeout: TimeInterval = 2.0) async -> Double? {
         await withCheckedContinuation { continuation in
             let queue = DispatchQueue(label: "com.pocketpulse.ping.\(host)")
@@ -231,15 +236,14 @@ public final class SystemTelemetry: @unchecked Sendable {
                 return
             }
             let conn = NWConnection(host: endpointHost, port: endpointPort, using: .tcp)
-            let lock = NSLock()
-            var finished = false
+            let box = LatencyResumeBox()
             let start = ProcessInfo.processInfo.systemUptime
 
-            let complete: (Double?) -> Void = { value in
-                lock.lock()
-                defer { lock.unlock() }
-                guard !finished else { return }
-                finished = true
+            let complete: @Sendable (Double?) -> Void = { value in
+                box.lock.lock()
+                defer { box.lock.unlock() }
+                guard !box.finished else { return }
+                box.finished = true
                 conn.cancel()
                 continuation.resume(returning: value)
             }

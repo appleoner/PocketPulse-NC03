@@ -2,5 +2,9 @@
 .swiftpm/
 .DS_Store
 *.xcuserstate
+xcuserdata/
+ios/build/
+ios/DerivedData/
 .nc03_auth_token
 *.dmg
+*.ipa

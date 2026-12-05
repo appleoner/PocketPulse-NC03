@@ -3,12 +3,12 @@
   <a href="https://github.com/appleoner/PocketPulse-NC03"><img src="./docs/AppIcon.png" alt="PocketPulse App Icon" width="144"></a>
   <br>
   <h1>PocketPulse-NC03</h1>
-  <p>A native macOS menu bar telemetry monitor & hidden hardware control center for the <strong>HYBRID Wi-Fi 5G NC03</strong> pocket router (Glisse Liquid Glass UI · Proxy/TUN-bypass ready)</p>
-  <p>Built for <strong>macOS 14+</strong> (including macOS 26 / 27 native Liquid Glass) and <strong>NC03_8.00.46</strong> firmware over both USB-C direct ECM and Wi-Fi.</p>
-  <p><a href="./README.md">简体中文</a> · <strong>English Documentation</strong> · <a href="https://github.com/appleoner/PocketPulse-NC03/issues">Open an Issue</a> · <a href="https://github.com/appleoner/PocketPulse-NC03/pulls">Submit a PR / MR</a></p>
+  <p>A native macOS menu bar &amp; iOS / iPhone Duo telemetry monitor and hidden hardware control center for the <strong>HYBRID Wi-Fi 5G NC03</strong> pocket router (Glisse Liquid Glass UI · Proxy/TUN-bypass ready)</p>
+  <p>Built for <strong>macOS 14+</strong>, <strong>iOS 17+ / iOS 27.1+ (iPhone Duo foldable)</strong>, and <strong>NC03_8.00.46</strong> firmware over both USB-C direct ECM and Wi-Fi.</p>
+  <p><a href="./README.md">简体中文</a> · <strong>English Documentation</strong> · <a href="https://github.com/appleoner/PocketPulse-NC03/releases/latest">Download DMG / IPA</a> · <a href="https://github.com/appleoner/PocketPulse-NC03/issues">Open an Issue</a> · <a href="https://github.com/appleoner/PocketPulse-NC03/pulls">Submit a PR / MR</a></p>
   <p>
-    <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Version" src="https://img.shields.io/badge/Version-v1.6.0-0EA5E9?style=flat-square"></a>
-    <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Platform" src="https://img.shields.io/badge/macOS-14%2B%20(Sonoma%20%2F%20Sequoia%20%2F%2026%2B)-111827?style=flat-square&logo=apple"></a>
+    <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Version" src="https://img.shields.io/badge/Version-v1.7.0-0EA5E9?style=flat-square"></a>
+    <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Platform" src="https://img.shields.io/badge/macOS-14%2B%20%7C%20iOS%20%26%20iPhone%20Duo-111827?style=flat-square&logo=apple"></a>
     <a href="https://github.com/appleoner/PocketPulse-NC03"><img alt="Swift" src="https://img.shields.io/badge/Swift-6%20%2F%20SwiftUI-F05138?style=flat-square&logo=swift&logoColor=white"></a>
     <a href="https://github.com/appleoner/PocketPulse-NC03/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/appleoner/PocketPulse-NC03?style=flat-square&color=F59E0B&label=Stars"></a>
     <a href="https://github.com/appleoner/PocketPulse-NC03/issues"><img alt="GitHub Issues" src="https://img.shields.io/github/issues/appleoner/PocketPulse-NC03?style=flat-square&color=10B981&label=Issues"></a>
@@ -82,15 +82,32 @@
   </table>
 </div>
 
+### iOS &amp; iPhone Duo App (Hinge-Aware Dual-Pane Command Center)
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center" width="38%">
+        <img src="./docs/ios_compact.png" alt="PocketPulse iOS Compact" width="240">
+        <br><sub><b>Standard iPhone / Duo Cover: Liquid Glass Tab Bar · Pull-to-Refresh</b></sub>
+      </td>
+      <td align="center" width="62%">
+        <img src="./docs/ios_duo_unfolded_en.png" alt="PocketPulse iPhone Duo Unfolded" width="440">
+        <br><sub><b>iPhone Duo Unfolded / Wide Screen: Side-by-side Live Telemetry &amp; 5G Controls · Flex Stand HUD via <code>UIHingeInteraction</code></b></sub>
+      </td>
+    </tr>
+  </table>
+</div>
+
 ---
 
 ## Quick Start
 
-### Option 1: Pre-Built DMG Download (Recommended · No Xcode Required)
+### macOS: Pre-Built DMG Download (Recommended · No Xcode Required)
 
 > Universal Binary (**Apple Silicon + Intel**) `.dmg` releases are published directly on GitHub — zero local compilation required:
 
-1. Download **`PocketPulse-NC03-v1.6.0.dmg`** from **[GitHub Releases](https://github.com/appleoner/PocketPulse-NC03/releases/latest)**.
+1. Download **`PocketPulse-NC03-v1.7.0.dmg`** from **[GitHub Releases](https://github.com/appleoner/PocketPulse-NC03/releases/latest)**.
 2. Open the `.dmg` and drag **`PocketPulse.app`** into **`Applications`**.
 3. Because this open-source build uses ad-hoc signing without paid Apple notarization, if macOS Gatekeeper warns on first launch, run this one-liner in Terminal:
    ```bash
@@ -98,7 +115,14 @@
    ```
 4. Open PocketPulse, click **Settings**, and enter your `192.168.0.1` router password.
 
-### Option 2: Build from Source (For Developers)
+### iOS &amp; iPhone Duo: Sideload / Self-Sign IPA
+
+> Unsigned `arm64` `.ipa` packages (**`PocketPulse-NC03-iOS-v1.7.0.ipa`**) are published alongside the macOS DMG in **[GitHub Releases](https://github.com/appleoner/PocketPulse-NC03/releases/latest)** — including native **`UIHingeInteraction`** posture adaptation for **iPhone Duo** (Cover TabView / Half-Open Flex Desk HUD / Unfolded Dual-Pane Command Center) and Darwin `IP_BOUND_IF` VPN/TUN bypass:
+
+- **Sideload &amp; Self-Sign**: Download `PocketPulse-NC03-iOS-v1.7.0.ipa` and sign/install it with **AltStore, SideStore, Sideloadly, Feather, ESign, or TrollStore**.
+- **Build from Source in Xcode**: Open `ios/PocketPulseIOS.xcodeproj`, select your signing team, and run directly on your iPhone, or run `./scripts/build_ipa.sh` to generate a fresh unsigned `.ipa`.
+
+### macOS: Build from Source (For Developers)
 
 - **Requirements**: macOS 14.0 Sonoma or newer (macOS 26+ recommended for native Liquid Glass) · Xcode Command Line Tools (`swift` & `iconutil`) · HYBRID Wi-Fi 5G NC03 (`NC03_8.00.46`)
 

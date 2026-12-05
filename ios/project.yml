@@ -1,0 +1,61 @@
+name: PocketPulseIOS
+options:
+  bundleIdPrefix: com.pocketpulse.nc03
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+targets:
+  PocketPulseIOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Assets.xcassets
+      - path: ../Sources/PocketPulse/Core
+      - path: ../Sources/PocketPulse/Models
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: PocketPulse
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UIRequiresFullScreen: false
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+          - UIInterfaceOrientationPortraitUpsideDown
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: "PocketPulse 需要访问本地网络以直连 192.168.0.1，读取 HYBRID Wi-Fi 5G NC03 的实时信号、流量并执行硬件控制。"
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_NAME: PocketPulse
+        PRODUCT_BUNDLE_IDENTIFIER: com.pocketpulse.nc03.ios
+        MARKETING_VERSION: "1.7.0"
+        CURRENT_PROJECT_VERSION: "170"
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: minimal
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Info.plist
+        SUPPORTS_MACCATALYST: NO
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+schemes:
+  PocketPulseIOS:
+    build:
+      targets:
+        PocketPulseIOS: all
+    run:
+      config: Debug

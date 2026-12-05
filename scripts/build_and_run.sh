@@ -9,7 +9,7 @@ ICONSET_DIR="$PROJECT_DIR/.build/AppIcon.iconset"
 echo "🛑 清理旧版本进程..."
 pkill -9 -x PocketPulse 2>/dev/null || true
 
-echo "🚀 [1/4] 正在编译 PocketPulse v1.6.0 (Universal arm64 + x86_64)..."
+echo "🚀 [1/4] 正在编译 PocketPulse v1.7.0 (Universal arm64 + x86_64)..."
 BIN_PATH="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
 swift build -c release --arch arm64 --arch x86_64
 
@@ -45,7 +45,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << 'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.6.0</string>
+    <string>1.7.0</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
@@ -74,5 +74,5 @@ if [[ -n "${NC03_PASSWORD:-}" ]]; then
     chmod 600 "$SUPPORT_DIR/.nc03_auth_token"
 fi
 
-echo "✨ [4/4] 启动 PocketPulse v1.6.0！"
+echo "✨ [4/4] 启动 PocketPulse v1.7.0！"
 open -n "$APP_BUNDLE"
