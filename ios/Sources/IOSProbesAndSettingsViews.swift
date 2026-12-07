@@ -227,6 +227,22 @@ public struct IOSSettingsView: View {
                             subtitle: vm.t("未连接 NC03 路由器时使用脱敏演示数据进行界面预览", "Preloads synthetic 5G telemetry when away from NC03"),
                             isOn: $vm.isDemoMode
                         )
+
+                        Divider().opacity(0.28)
+
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(vm.t("本机实测流量账本", "Local Usage Ledger"))
+                                    .font(.system(size: 13, weight: .medium))
+                                Text(vm.t("仅在已验证直连 NC03 时累计本机流量", "Only counts verified NC03 NIC traffic"))
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            GlisseIOSPillButton(vm.t("重置本机流量", "Reset Local Usage"), icon: "arrow.counterclockwise", variant: .glass) {
+                                vm.resetLocalMacLedger()
+                            }
+                        }
                     }
                     .glisseIOSCard()
 

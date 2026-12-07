@@ -1111,6 +1111,22 @@ public struct SettingsSheetView: View {
                             subtitle: vm.t("模拟 5G 高速波形（仅视觉演示）", "Synthesizes high-speed 5G curves for UI preview"),
                             isOn: $vm.isDemoBoostMode
                         )
+
+                        Divider().opacity(0.28)
+
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(vm.t("本机实测流量账本", "Local Usage Ledger"))
+                                    .font(.system(size: 11, weight: .medium))
+                                Text(vm.t("仅在已验证直连 NC03 时累计本机流量", "Only counts verified NC03 NIC traffic"))
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            GlissePillButton(vm.t("重置", "Reset"), icon: "arrow.counterclockwise", variant: .glass) {
+                                vm.resetLocalMacLedger()
+                            }
+                        }
                     }
                     .glisseCard(cornerRadius: 14, padding: 11)
 

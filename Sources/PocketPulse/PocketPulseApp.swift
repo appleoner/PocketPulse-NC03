@@ -86,6 +86,7 @@ public final class DashboardViewModel: ObservableObject {
     private var smoothedRouterUpBps: Double = 0
     private var lastRouterDeltaTime: TimeInterval = 0
     private var hasRouterFlushAnchor: Bool = false
+    private var lastVerifiedNC03Uptime: TimeInterval = 0
 
     /// Prioritizes NC03's router-wide 1-day usage when available, else Mac NIC today delta
     public var effectiveDayBytes: UInt64 {
@@ -143,6 +144,14 @@ public final class DashboardViewModel: ObservableObject {
 
     public func forceRefreshNow() async {
         await pollRouterAndLatency(force: true)
+    }
+
+    public func resetLocalMacLedger() {
+        ledger.resetMacUsage()
+        peakDownloadBps = 0
+        refreshLedgerSummary()
+        onStatusBarNeedsRedraw?()
+        showToast(t("已重置本机实测流量账本", "Local usage ledger reset"))
     }
 
     public func showToast(_ msg: String) {
@@ -720,6 +729,10 @@ public final class DashboardViewModel: ObservableObject {
         activeInterfaceName = sample.interfaceName
 
         let now = ProcessInfo.processInfo.systemUptime
+        let isVerifiedNC03 = sample.onNC03Subnet
+            && snapshot.isConnectedToNC03
+            && lastVerifiedNC03Uptime > 0
+            && (now - lastVerifiedNC03Uptime) <= 30.0
         let age = now - lastRouterDeltaTime
         let targetRouterDown: Double
         let targetRouterUp: Double
@@ -741,8 +754,10 @@ public final class DashboardViewModel: ObservableObject {
             ? 0
             : (smoothedRouterUpBps * 0.45 + targetRouterUp * 0.55)
 
-        var down = max(sample.downloadBps, smoothedRouterDownBps)
-        var up = max(sample.uploadBps, smoothedRouterUpBps)
+        let realDown = max(isVerifiedNC03 ? sample.downloadBps : 0, smoothedRouterDownBps)
+        let realUp = max(isVerifiedNC03 ? sample.uploadBps : 0, smoothedRouterUpBps)
+        var down = realDown
+        var up = realUp
 
         if isDemoBoostMode {
             let wave = (sin(Double(tickCounter) * 0.45) + 1.2) * 0.5
@@ -752,14 +767,16 @@ public final class DashboardViewModel: ObservableObject {
 
         currentDownloadBps = down
         currentUploadBps = up
-        if down > peakDownloadBps { peakDownloadBps = down }
+        if realDown > peakDownloadBps { peakDownloadBps = realDown }
 
         speedHistory.append(SpeedSample(timestamp: Date(), downloadBps: down, uploadBps: up))
         if speedHistory.count > 60 {
             speedHistory.removeFirst(speedHistory.count - 60)
         }
 
-        ledger.recordMacSample(deltaRx: sample.deltaRx, deltaTx: sample.deltaTx, currentDownloadBps: down)
+        if isVerifiedNC03 {
+            ledger.recordMacSample(deltaRx: sample.deltaRx, deltaTx: sample.deltaTx, currentDownloadBps: realDown)
+        }
         if tickCounter % 3 == 0 || isPanelVisible {
             refreshLedgerSummary()
         }
@@ -818,6 +835,9 @@ public final class DashboardViewModel: ObservableObject {
             )
             let previousWAN = snapshot.wanIP
             snapshot = result.snapshot
+            if snapshot.isConnectedToNC03 {
+                lastVerifiedNC03Uptime = ProcessInfo.processInfo.systemUptime
+            }
             if let rx = snapshot.lifetimeRxBytes, let tx = snapshot.lifetimeTxBytes {
                 let now = ProcessInfo.processInfo.systemUptime
                 if let prevRx = lastRouterRxBytes, let prevTx = lastRouterTxBytes, let prevT = lastRouterBytesTime {
@@ -869,7 +889,9 @@ public final class DashboardViewModel: ObservableObject {
                 await refreshPublicIP(force: true)
             }
         } catch {
-            snapshot.isConnectedToNC03 = (lanMs != nil || onSubnet)
+            let now = ProcessInfo.processInfo.systemUptime
+            let recentlyVerified = lastVerifiedNC03Uptime > 0 && (now - lastVerifiedNC03Uptime) <= 30.0
+            snapshot.isConnectedToNC03 = (lanMs != nil || onSubnet) && recentlyVerified
             snapshot.diagnosticStatus = t(
                 "连接 192.168.0.1 异常: \(error.localizedDescription)",
                 "192.168.0.1 connection error: \(error.localizedDescription)"

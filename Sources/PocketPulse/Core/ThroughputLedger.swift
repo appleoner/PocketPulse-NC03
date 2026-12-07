@@ -27,6 +27,7 @@ public final class ThroughputLedger {
            let loaded = try? JSONDecoder().decode(PersistedLedgerFile.self, from: data) {
             self.state = loaded
             healStaleRolloverRecords()
+            healPollutedMacRecords()
         } else {
             self.state = PersistedLedgerFile()
         }
@@ -58,6 +59,37 @@ public final class ThroughputLedger {
         if didHeal {
             save()
         }
+    }
+
+    private func healPollutedMacRecords() {
+        var didHeal = false
+        for (key, var rec) in state.recordsByDate where rec.routerDeltaBytes > 0 {
+            let macTotal = rec.macRxBytes &+ rec.macTxBytes
+            if macTotal > rec.routerDeltaBytes {
+                let ratio = Double(rec.routerDeltaBytes) / Double(macTotal)
+                let scaledRx = min(rec.routerDeltaBytes, UInt64(Double(rec.macRxBytes) * ratio))
+                rec.macRxBytes = scaledRx
+                rec.macTxBytes = rec.routerDeltaBytes &- scaledRx
+                state.recordsByDate[key] = rec
+                didHeal = true
+            }
+        }
+        if didHeal {
+            save()
+        }
+    }
+
+    public func resetMacUsage() {
+        for key in state.recordsByDate.keys {
+            if var rec = state.recordsByDate[key] {
+                rec.macRxBytes = 0
+                rec.macTxBytes = 0
+                rec.peakDownloadBps = 0
+                state.recordsByDate[key] = rec
+            }
+        }
+        state.allTimePeakDownloadBps = 0
+        save()
     }
 
     public var allTimePeakDownloadBps: Double {

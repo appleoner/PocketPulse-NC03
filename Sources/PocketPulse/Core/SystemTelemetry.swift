@@ -34,7 +34,9 @@ public final class SystemTelemetry: @unchecked Sendable {
 
         guard let prev = previousCounters,
               prev.interfaceName == current.interfaceName,
-              now > prev.timestamp else {
+              prev.localIP == current.localIP,
+              now > prev.timestamp,
+              (now - prev.timestamp) <= 10.0 else {
             return (0, 0, 0, 0, current.localIP, current.interfaceName, onSubnet)
         }
 
@@ -83,9 +85,18 @@ public final class SystemTelemetry: @unchecked Sendable {
             cursor = addr.pointee.ifa_next
         }
 
-        if let match = ipv4ByInterface.first(where: { $0.value.hasPrefix(preferredPrefix) }),
-           let counters = bytesByInterface[match.key] {
-            return InterfaceCounters(interfaceName: match.key, localIP: match.value, rxBytes: counters.rx, txBytes: counters.tx, timestamp: timestamp)
+        let subnetKeys = ipv4ByInterface
+            .filter { $0.value.hasPrefix(preferredPrefix) }
+            .keys
+            .sorted { a, b in
+                if a == "en0" { return false }
+                if b == "en0" { return true }
+                return a < b
+            }
+        if let matchKey = subnetKeys.first,
+           let matchIP = ipv4ByInterface[matchKey],
+           let counters = bytesByInterface[matchKey] {
+            return InterfaceCounters(interfaceName: matchKey, localIP: matchIP, rxBytes: counters.rx, txBytes: counters.tx, timestamp: timestamp)
         }
 
         let sortedCandidates = ipv4ByInterface.keys.sorted { a, b in
