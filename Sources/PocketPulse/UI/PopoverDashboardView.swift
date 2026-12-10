@@ -70,15 +70,19 @@ public struct PopoverDashboardView: View {
         .frame(width: 382)
         .sheet(isPresented: $showControlCenter) {
             ControlCenterSheet(vm: vm, initialTab: controlCenterTab)
+                .clampSheetToScreen()
         }
         .sheet(isPresented: $showSettings) {
             SettingsSheetView(vm: vm)
+                .clampSheetToScreen()
         }
         .sheet(isPresented: $showInspector) {
             mgdbInspectorSheet
+                .clampSheetToScreen()
         }
         .sheet(isPresented: $showClientsSheet) {
             clientsSheet
+                .clampSheetToScreen()
         }
     }
 
@@ -1150,6 +1154,102 @@ public struct SettingsSheetView: View {
         .frame(width: 432)
         .onAppear {
             passwordInput = vm.savedPassword
+        }
+    }
+}
+
+private extension View {
+    func clampSheetToScreen(margin: CGFloat = 12) -> some View {
+        background(SheetScreenClamper(margin: margin))
+    }
+}
+
+private struct SheetScreenClamper: NSViewRepresentable {
+    var margin: CGFloat = 12
+
+    func makeNSView(context: Context) -> SheetScreenClamperNSView {
+        let view = SheetScreenClamperNSView()
+        view.margin = margin
+        return view
+    }
+
+    func updateNSView(_ nsView: SheetScreenClamperNSView, context: Context) {
+        nsView.margin = margin
+        nsView.clampWindowToVisibleScreen()
+    }
+}
+
+private final class SheetScreenClamperNSView: NSView {
+    var margin: CGFloat = 12
+    private var isClamping = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self)
+        guard let win = window else { return }
+
+        let names: [Notification.Name] = [
+            NSWindow.didMoveNotification,
+            NSWindow.didResizeNotification,
+            NSWindow.didBecomeKeyNotification
+        ]
+        for name in names {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleWindowChanged(_:)),
+                name: name,
+                object: win
+            )
+        }
+
+        clampWindowToVisibleScreen()
+        DispatchQueue.main.async { [weak self] in
+            self?.clampWindowToVisibleScreen()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.clampWindowToVisibleScreen()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            self?.clampWindowToVisibleScreen()
+        }
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func handleWindowChanged(_ note: Notification) {
+        clampWindowToVisibleScreen()
+    }
+
+    func clampWindowToVisibleScreen() {
+        guard !isClamping,
+              let win = window,
+              let screen = win.screen ?? win.sheetParent?.screen ?? NSScreen.main else {
+            return
+        }
+        let visible = screen.visibleFrame
+        let frame = win.frame
+        guard frame.width > 0 && frame.height > 0 else { return }
+
+        let targetX: CGFloat
+        if frame.width + margin * 2 >= visible.width {
+            targetX = visible.minX + max(0, (visible.width - frame.width) * 0.5)
+        } else {
+            targetX = min(max(frame.origin.x, visible.minX + margin), visible.maxX - frame.width - margin)
+        }
+
+        let targetY: CGFloat
+        if frame.height + margin * 2 >= visible.height {
+            targetY = visible.minY + max(0, (visible.height - frame.height) * 0.5)
+        } else {
+            targetY = min(max(frame.origin.y, visible.minY + margin), visible.maxY - frame.height - margin)
+        }
+
+        if abs(targetX - frame.origin.x) > 0.5 || abs(targetY - frame.origin.y) > 0.5 {
+            isClamping = true
+            win.setFrameOrigin(NSPoint(x: targetX, y: targetY))
+            isClamping = false
         }
     }
 }

@@ -32,6 +32,8 @@ public struct IOSControlCenterView: View {
     @State private var passthroughLanType: String = "USB/Cradle"
     @State private var confirmPassthrough: Bool = false
     @State private var confirmReboot: Bool = false
+    @State private var confirmDHCPToggle: Bool = false
+    @State private var pendingDHCPTarget: Bool = false
 
     public init(
         vm: IOSDashboardViewModel,
@@ -178,6 +180,24 @@ public struct IOSControlCenterView: View {
             }
         } message: {
             Text(vm.t("设备将在约 30 秒内完成软重启，期间网络短暂中断。", "Router will reboot in ~30s."))
+        }
+        .alert(
+            pendingDHCPTarget
+                ? vm.t("确认开启 NC03 DHCP 服务器？", "Enable NC03 DHCP Server?")
+                : vm.t("确认关闭 NC03 DHCP 服务器？", "Disable NC03 DHCP Server?"),
+            isPresented: $confirmDHCPToggle
+        ) {
+            Button(vm.t("取消", "Cancel"), role: .cancel) {}
+            Button(vm.t("确认并重启", "Confirm & Reboot"), role: .destructive) {
+                let target = pendingDHCPTarget
+                Task { await vm.setDHCPServerEnabled(target) }
+            }
+        } message: {
+            Text(
+                pendingDHCPTarget
+                    ? vm.t("开启后 NC03 将自动重启约 30 秒，并恢复分配 192.168.0.x 地址。", "NC03 will reboot for ~30s and resume assigning 192.168.0.x leases.")
+                    : vm.t("关闭后 NC03 将自动重启约 30 秒，由 Surge 或旁路由接管 DHCP；请确保已开启 Surge DHCP 或已设置静态网关 192.168.0.1。", "NC03 will reboot for ~30s so Surge or a side router can take over DHCP. Ensure Surge DHCP is running or use static gateway 192.168.0.1.")
+            )
         }
     }
 
@@ -591,6 +611,57 @@ public struct IOSControlCenterView: View {
                         )
                     )
                 }
+            }
+
+            controlCard(title: vm.t("DHCP 服务器 & IPv6（Surge / 旁路由接管）", "DHCP Server & IPv6 (Surge / Side Router)"), icon: "server.rack") {
+                GlisseIOSToggleRow(
+                    vm.t("启用 NC03 DHCP 服务器", "Enable NC03 DHCP Server"),
+                    subtitle: vm.t("关闭后可交给 Surge 或旁路由分配网关与 DHCP（需重启 NC03）", "Disable to let Surge or a side router take over DHCP & gateway (reboots NC03)"),
+                    isOn: Binding(
+                        get: { vm.snapshot.dhcpServerEnabled },
+                        set: { val in
+                            if val != vm.snapshot.dhcpServerEnabled {
+                                pendingDHCPTarget = val
+                                confirmDHCPToggle = true
+                            }
+                        }
+                    )
+                )
+
+                Text(
+                    vm.snapshot.dhcpServerEnabled
+                        ? (vm.snapshot.dhcpPoolSummary.isEmpty
+                           ? vm.t("状态: DHCP 已开启", "Status: DHCP Enabled")
+                           : vm.t("状态: DHCP 已开启 (\(vm.snapshot.dhcpPoolSummary))", "Status: DHCP Enabled (\(vm.snapshot.dhcpPoolSummary))"))
+                        : vm.t("状态: DHCP 已关闭（Surge / 旁路由接管模式）", "Status: DHCP Disabled (Side-Router Mode)")
+                )
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(vm.snapshot.dhcpServerEnabled ? Color.secondary : Color.orange)
+                .lineLimit(1)
+
+                Divider().opacity(0.28)
+
+                GlisseIOSToggleRow(
+                    vm.t("启用蜂窝 IPv6（IPv4/IPv6 双栈）", "Enable Cellular IPv6 (Dual-Stack)"),
+                    subtitle: vm.t("关闭后将 APN 切为仅 IPv4，防止 IPv6 DNS 绕过 Surge（短时重拨，无需重启）", "Switches APN to IPv4-only so IPv6 DNS cannot bypass Surge (brief redial, no reboot)"),
+                    isOn: Binding(
+                        get: { vm.snapshot.ipv6Enabled },
+                        set: { val in
+                            if val != vm.snapshot.ipv6Enabled {
+                                Task { await vm.setIPv6Enabled(val) }
+                            }
+                        }
+                    )
+                )
+
+                Text(
+                    vm.snapshot.ipv6Enabled
+                        ? vm.t("协议: IPv4 / IPv6 双栈", "Protocol: IPv4 / IPv6 Dual-Stack")
+                        : vm.t("协议: 仅 IPv4（IPv6 已关闭）", "Protocol: IPv4 Only (IPv6 Disabled)")
+                )
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(vm.snapshot.ipv6Enabled ? Color.secondary : GlissePalette.onGreen)
+                .lineLimit(1)
             }
 
             controlCard(title: vm.t("IP 透传（桥接模式）", "IP Passthrough (Bridge)"), icon: "arrow.left.arrow.right.circle") {

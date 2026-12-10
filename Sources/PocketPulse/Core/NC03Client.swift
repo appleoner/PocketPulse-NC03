@@ -171,7 +171,10 @@ public actor NC03Client {
         "dialup_dataswitch", "dialup_roamswitch",
         "mnet_acqorder_list", "mnet_band_lock_list", "mnet_band_lock_type",
         "wifi_5g_sub_freq", "wifi_security_0", "wifi_country", "wifi_dfs_state",
-        "device_cradle_status"
+        "device_cradle_status",
+        "rt_dhcp_v4_switch", "rt_dhcp_v4_gw", "rt_dhcp_v4_start", "rt_dhcp_v4_end",
+        "dialup_profile_default",
+        "dialup_profile_1", "dialup_profile_2", "dialup_profile_3", "dialup_profile_4", "dialup_profile_5"
     ]
 
     private let deviceInfoKeys: [String] = [
@@ -943,6 +946,26 @@ public actor NC03Client {
         if let passthruType = data["rt_ip_passthrough_lan_type"]?.stringValue, !passthruType.isEmpty {
             snap.ipPassthroughLanType = passthruType
         }
+        if let dhcpSw = data["rt_dhcp_v4_switch"]?.stringValue, !dhcpSw.isEmpty {
+            snap.dhcpServerEnabled = (dhcpSw.lowercased() != "disable")
+        }
+        if let dhcpStart = data["rt_dhcp_v4_start"]?.stringValue,
+           let dhcpEnd = data["rt_dhcp_v4_end"]?.stringValue,
+           !dhcpStart.isEmpty, !dhcpEnd.isEmpty {
+            snap.dhcpPoolSummary = "\(dhcpStart) – \(dhcpEnd)"
+        }
+        if let defaultIdx = data["dialup_profile_default"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !defaultIdx.isEmpty,
+           let rawProfile = data["dialup_profile_\(defaultIdx)"]?.stringValue {
+            let parts = rawProfile.split(separator: ",", omittingEmptySubsequences: false).map {
+                String($0).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if parts.count >= 6, !parts[5].isEmpty {
+                let ipType = parts[5].lowercased()
+                snap.activeProfileIPType = ipType
+                snap.ipv6Enabled = (ipType != "ipv4")
+            }
+        }
         snap.mobileDataEnabled = (data["dialup_dataswitch"]?.stringValue?.lowercased() != "off")
         snap.dataRoamingEnabled = (data["dialup_roamswitch"]?.stringValue?.lowercased() == "on")
 
@@ -1454,6 +1477,85 @@ public actor NC03Client {
         ]
         let res = try await postWriteJSON(path: "action/router_set_ip_passthrough_params", bodyObj: payload)
         return (res["retcode"]?.intValue ?? -1) == 0
+    }
+
+    public func setDHCPServerEnabled(_ enabled: Bool) async throws -> Bool {
+        let keys = [
+            "rt_dhcp_v4_switch", "rt_dhcp_v4_gw", "rt_dhcp_v4_mask",
+            "rt_dhcp_v4_start", "rt_dhcp_v4_end", "rt_dhcp_lease_time",
+            "rt_dhcp_dns_proxy", "rt_dhcp_dns_addr"
+        ]
+        let (cfgRes, _, _) = try await postJSON(path: "action/get_mgdb_params", bodyObj: ["keys": keys])
+        let data = cfgRes["data"]?.objectValue ?? [:]
+
+        func str(_ key: String, fallback: String) -> String {
+            if let s = data[key]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+                return s
+            }
+            return fallback
+        }
+
+        let gw = str("rt_dhcp_v4_gw", fallback: "192.168.0.1")
+        let mask = str("rt_dhcp_v4_mask", fallback: "255.255.255.0")
+        let start = str("rt_dhcp_v4_start", fallback: "192.168.0.100")
+        let end = str("rt_dhcp_v4_end", fallback: "192.168.0.200")
+        let leaseTime = data["rt_dhcp_lease_time"]?.intValue
+            ?? Int(data["rt_dhcp_lease_time"]?.stringValue ?? "")
+            ?? 86400
+        let dnsProxy = str("rt_dhcp_dns_proxy", fallback: "true")
+        let dnsAddr = data["rt_dhcp_dns_addr"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        var payload: [String: Any] = [
+            "rt_dhcp_v4_switch": enabled ? "enable" : "disable",
+            "rt_dhcp_v4_gw": gw,
+            "rt_dhcp_v4_mask": mask,
+            "rt_dhcp_v4_start": start,
+            "rt_dhcp_v4_end": end,
+            "rt_dhcp_lease_time": leaseTime,
+            "rt_dhcp_dns_proxy": dnsProxy
+        ]
+        if dnsProxy.lowercased() == "false" && !dnsAddr.isEmpty {
+            payload["rt_dhcp_dns_addr"] = dnsAddr
+        }
+
+        let res = try await postWriteJSON(path: "action/router_set_dhcp_params", bodyObj: payload)
+        guard (res["retcode"]?.intValue ?? -1) == 0 else { return false }
+        lastControlConfigData.removeAll()
+        _ = try await rebootDevice()
+        return true
+    }
+
+    public func setIPv6Enabled(_ enabled: Bool) async throws -> Bool {
+        let (idxRes, _, _) = try await postJSON(
+            path: "action/get_mgdb_params",
+            bodyObj: ["keys": ["dialup_profile_default", "mnet_sim_slot"]]
+        )
+        let idxData = idxRes["data"]?.objectValue ?? [:]
+        let rawIdx = idxData["dialup_profile_default"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+            ?? idxData["dialup_profile_default"]?.intValue.map { String($0) }
+            ?? "1"
+        let defaultIdx = rawIdx.isEmpty ? "1" : rawIdx
+
+        let profileKey = "dialup_profile_\(defaultIdx)"
+        let (profRes, _, _) = try await postJSON(path: "action/get_mgdb_params", bodyObj: ["keys": [profileKey]])
+        guard let rawProfile = profRes["data"]?.objectValue?[profileKey]?.stringValue,
+              !rawProfile.isEmpty else {
+            return false
+        }
+
+        var parts = rawProfile.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count >= 7 else { return false }
+        parts[5] = enabled ? "ipv4v6" : "ipv4"
+        let updatedCSV = parts.joined(separator: ",")
+
+        let payload: [String: String] = [
+            "index": defaultIdx,
+            "dialup_profile": updatedCSV
+        ]
+        let res = try await postWriteJSON(path: "action/dialup_set_profile", bodyObj: payload)
+        guard (res["retcode"]?.intValue ?? -1) == 0 else { return false }
+        lastControlConfigData.removeAll()
+        return true
     }
 
     private func convertRSRP(_ raw: Int, is5G: Bool) -> Int? {

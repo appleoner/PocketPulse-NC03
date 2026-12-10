@@ -494,6 +494,48 @@ public final class DashboardViewModel: ObservableObject {
         ) { try await self.nc03Client.setIPPassthrough(enabled: enabled, lanType: lanType) }
     }
 
+    public func setDHCPServerEnabled(_ enabled: Bool) async {
+        let prev = snapshot.dhcpServerEnabled
+        if snapshot.isConnectedToNC03 && snapshot.isLoggedIn {
+            snapshot.dhcpServerEnabled = enabled
+        }
+        let ok = await runControlAction(
+            taskTitle: enabled
+                ? t("正在开启 DHCP 服务器并重启 NC03...", "Enabling DHCP server & rebooting NC03...")
+                : t("正在关闭 DHCP 服务器并重启 NC03...", "Disabling DHCP server & rebooting NC03..."),
+            successMsg: enabled
+                ? t("已开启 NC03 DHCP 服务器，设备正在重启", "NC03 DHCP server enabled; rebooting")
+                : t("已关闭 NC03 DHCP 服务器，设备正在重启（重启后可由 Surge / 旁路由接管 DHCP）", "NC03 DHCP server disabled; rebooting for Surge / side-router takeover"),
+            failMsg: t("DHCP 服务器设置失败", "DHCP server update failed"),
+            refreshAfter: false
+        ) { try await self.nc03Client.setDHCPServerEnabled(enabled) }
+        if !ok {
+            snapshot.dhcpServerEnabled = prev
+        }
+    }
+
+    public func setIPv6Enabled(_ enabled: Bool) async {
+        let prevEnabled = snapshot.ipv6Enabled
+        let prevType = snapshot.activeProfileIPType
+        if snapshot.isConnectedToNC03 && snapshot.isLoggedIn {
+            snapshot.ipv6Enabled = enabled
+            snapshot.activeProfileIPType = enabled ? "ipv4v6" : "ipv4"
+        }
+        let ok = await runControlAction(
+            taskTitle: enabled
+                ? t("正在开启 IPv4/IPv6 双栈...", "Enabling IPv4/IPv6 dual-stack...")
+                : t("正在关闭 IPv6（切换为仅 IPv4）...", "Disabling IPv6 (switching to IPv4-only)..."),
+            successMsg: enabled
+                ? t("已开启 IPv4/IPv6 双栈（基带将短时重连）", "IPv4/IPv6 dual-stack enabled (brief redial)")
+                : t("已关闭 IPv6（切换为仅 IPv4，防止绕过 Surge）", "IPv6 disabled (IPv4-only to prevent Surge bypass)"),
+            failMsg: t("IPv6 设置失败", "IPv6 update failed")
+        ) { try await self.nc03Client.setIPv6Enabled(enabled) }
+        if !ok {
+            snapshot.ipv6Enabled = prevEnabled
+            snapshot.activeProfileIPType = prevType
+        }
+    }
+
     public func suggestedCandidateBands(is5G: Bool) -> [String] {
         let imsi = snapshot.simIMSI.trimmingCharacters(in: .whitespacesAndNewlines)
         let opUpper = (snapshot.operatorName + " " + snapshot.simSPN).uppercased()

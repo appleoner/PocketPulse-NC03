@@ -214,6 +214,10 @@ public struct NC03Snapshot: Sendable {
     public var usbTetheringEnabled: Bool = true
     public var usbSpeedType: String = "3.0"
     public var ipPassthroughLanType: String = "USB/Cradle"
+    public var dhcpServerEnabled: Bool = true
+    public var dhcpPoolSummary: String = ""
+    public var ipv6Enabled: Bool = true
+    public var activeProfileIPType: String = "ipv4v6"
     public var mobileDataEnabled: Bool = true
     public var dataRoamingEnabled: Bool = false
 
